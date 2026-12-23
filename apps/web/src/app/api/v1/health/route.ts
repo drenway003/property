@@ -34,7 +34,7 @@ export async function GET() {
     service: 'property-book-web',
     platform_mode: mode,
     supabase: {
-      configured: Boolean(url),
+      configured: Boolean(sb),
       reachable: supabaseReachable,
       schema_ready: schemaReady,
       active_listings: activeListings,

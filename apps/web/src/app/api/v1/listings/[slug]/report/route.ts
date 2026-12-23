@@ -1,13 +1,12 @@
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerAdminSupabaseClient } from '@/lib/supabase';
+import { IN_MEMORY_LISTINGS, IN_MEMORY_QUEUES } from '@/lib/in-memory-store';
 
 const ALLOWED_REASONS = new Set(['scam', 'wrong_price', 'duplicate', 'sold_rented', 'abusive', 'unsafe', 'other']);
 
 export async function POST(req: NextRequest, context: { params: Promise<{ slug: string }> }) {
   const { slug } = await context.params;
-  const sb = createServerAdminSupabaseClient();
-  if (!sb) return NextResponse.json({ error: 'SUPABASE_NOT_CONFIGURED' }, { status: 503 });
 
   let body: { reason?: string; details?: string };
   try {
@@ -17,6 +16,23 @@ export async function POST(req: NextRequest, context: { params: Promise<{ slug: 
   }
 
   const reason = ALLOWED_REASONS.has(body.reason || '') ? String(body.reason) : 'other';
+
+  const sb = createServerAdminSupabaseClient();
+  if (!sb) {
+    const listing = IN_MEMORY_LISTINGS.find((l) => l.slug === slug);
+    if (!listing) return NextResponse.json({ error: 'LISTING_UNAVAILABLE' }, { status: 404 });
+    const report = {
+      id: crypto.randomUUID(),
+      target_type: 'listing',
+      target_id: listing.id,
+      district_id: listing.district_id,
+      reason,
+      credible: true,
+      status: 'open',
+    };
+    IN_MEMORY_QUEUES.reports.unshift(report);
+    return NextResponse.json({ report: { id: report.id, status: report.status } }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
+  }
 
   const { data: listing, error: lErr } = await sb
     .from('listings')

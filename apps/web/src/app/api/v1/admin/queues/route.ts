@@ -1,13 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerAdminSupabaseClient, getPlatformMode } from '@/lib/supabase';
+import { IN_MEMORY_QUEUES } from '@/lib/in-memory-store';
 
 export async function GET(req: NextRequest) {
+  const district = req.nextUrl.searchParams.get('district') || 'all';
   const sb = createServerAdminSupabaseClient();
   if (!sb) {
-    return NextResponse.json({ error: 'SUPABASE_NOT_CONFIGURED' }, { status: 503 });
+    const matchDistrict = <T extends { district_id?: string | null; assigned_district_id?: string | null }>(rows: T[]) =>
+      district === 'all' ? rows : rows.filter((r) => (r.district_id ?? r.assigned_district_id) === district);
+    return NextResponse.json(
+      {
+        platform_mode: getPlatformMode(),
+        listings: matchDistrict(IN_MEMORY_QUEUES.listings),
+        user_verif: matchDistrict(IN_MEMORY_QUEUES.user_verif),
+        prop_verif: matchDistrict(IN_MEMORY_QUEUES.prop_verif),
+        business: matchDistrict(IN_MEMORY_QUEUES.business),
+        reports: matchDistrict(IN_MEMORY_QUEUES.reports),
+        deletions: IN_MEMORY_QUEUES.deletions,
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   }
-
-  const district = req.nextUrl.searchParams.get('district') || 'all';
 
   let pendingListingsQ = sb
     .from('listings')

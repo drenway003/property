@@ -116,7 +116,12 @@ export function AdminConsoleClient({ platformMode }: { platformMode: 'FREE' | 'P
           {error && (
             <div className="notice notice-danger">
               <span>
-                <strong>Database error:</strong> {error}. Run <code>db/seeds/0003_grants_and_all_demo_data.sql</code> in Supabase SQL Editor.
+                <strong>Database error:</strong> {error}.{' '}
+                {/fetch failed|enotfound|econnrefused|etimedout/i.test(error) ? (
+                  <>Check that <code>SUPABASE_URL</code> is reachable and outbound HTTPS to Supabase is allowed.</>
+                ) : (
+                  <>Run <code>db/seeds/0003_grants_and_all_demo_data.sql</code> in Supabase SQL Editor.</>
+                )}
               </span>
             </div>
           )}

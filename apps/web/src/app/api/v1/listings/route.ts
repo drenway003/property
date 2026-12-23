@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { fetchListings } from '@/lib/repository';
 import { createServerAdminSupabaseClient } from '@/lib/supabase';
+import { IN_MEMORY_QUEUES } from '@/lib/in-memory-store';
 
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
@@ -27,16 +28,48 @@ export async function GET(req: NextRequest) {
   }
 
   return NextResponse.json(
-    { items: listings, total: listings.length, data_source: 'supabase' },
+    { items: listings, total: listings.length, data_source: createServerAdminSupabaseClient() ? 'supabase' : 'in-memory' },
     { headers: { 'Cache-Control': 'no-store' } }
   );
 }
 
-// Create a draft or pending_review listing in Supabase (never directly active)
+// Create a draft or pending_review listing in Supabase (or in-memory stub when unconfigured)
 export async function POST(req: NextRequest) {
   const sb = createServerAdminSupabaseClient();
   if (!sb) {
-    return NextResponse.json({ error: 'SUPABASE_NOT_CONFIGURED' }, { status: 503 });
+    let body: Record<string, unknown>;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json({ error: 'INVALID_BODY' }, { status: 422 });
+    }
+    const title = String(body.title || '').trim();
+    const districtId = String(body.district_id || 'kandy');
+    const priceRupees = Number(String(body.price_rupees || '0').replace(/[^\d.]/g, ''));
+    if (!title || !Number.isFinite(priceRupees) || priceRupees <= 0) {
+      return NextResponse.json({ error: 'VALIDATION_ERROR', message: 'Title and valid price are required.' }, { status: 422 });
+    }
+    const slugBase = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+    const slug = `${slugBase}-${crypto.randomBytes(3).toString('hex')}`;
+    const publicCode = `PB-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+    const status = body.submit === true ? 'pending_review' : 'draft';
+    const item = {
+      id: crypto.randomUUID(),
+      public_code: publicCode,
+      slug,
+      status,
+    };
+    if (status === 'pending_review') {
+      IN_MEMORY_QUEUES.listings.unshift({
+        id: item.id,
+        public_code: publicCode,
+        title,
+        district_id: districtId,
+        status,
+        created_at: new Date().toISOString(),
+      });
+    }
+    return NextResponse.json({ item }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
   }
 
   let body: Record<string, unknown>;

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerAdminSupabaseClient } from '@/lib/supabase';
+import { IN_MEMORY_QUEUES } from '@/lib/in-memory-store';
 
 export async function POST(req: NextRequest) {
   let body: { phone?: string; confirm?: string; reason?: string; source?: string; otp?: string };
@@ -21,7 +22,7 @@ export async function POST(req: NextRequest) {
   const receipt = 'DEL-' + crypto.randomBytes(4).toString('hex').toUpperCase();
   const dueAt = new Date(Date.now() + 30 * 86400_000).toISOString();
 
-  // Record in Supabase deletion_requests when schema is migrated
+  // Record in Supabase deletion_requests when schema is migrated, otherwise in-memory stub
   let persisted = false;
   const sb = createServerAdminSupabaseClient();
   if (sb) {
@@ -38,6 +39,14 @@ export async function POST(req: NextRequest) {
     } catch {
       persisted = false;
     }
+  } else {
+    IN_MEMORY_QUEUES.deletions.unshift({
+      id: crypto.randomUUID(),
+      receipt_code: receipt,
+      source,
+      status: 'access_revoked',
+      due_at: dueAt,
+    });
   }
 
   return NextResponse.json(

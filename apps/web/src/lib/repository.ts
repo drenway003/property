@@ -8,6 +8,7 @@ import {
   type PublicListing,
 } from '@property-book/contracts';
 import { createServerAdminSupabaseClient, getPlatformMode } from './supabase';
+import { IN_MEMORY_CONFIG, IN_MEMORY_LISTINGS, IN_MEMORY_PROFILES } from './in-memory-store';
 
 export interface ListingsFilter {
   listingType?: string;
@@ -38,7 +39,7 @@ export async function fetchPublicConfig(): Promise<{ config: PublicConfig; dbErr
   const envMode = getPlatformMode();
   const sb = createServerAdminSupabaseClient();
   if (!sb) {
-    return { config: filterPublicConfigForMode({ ...EMPTY_CONFIG, platform_mode: 'FREE' }), dbError: 'SUPABASE_NOT_CONFIGURED' };
+    return { config: filterPublicConfigForMode({ ...IN_MEMORY_CONFIG, platform_mode: 'FREE' }), dbError: null };
   }
   try {
     const [settingsRes, districtsRes, flagsRes] = await Promise.all([
@@ -81,7 +82,45 @@ export async function fetchListings(
 ): Promise<{ listings: PublicListing[]; dbError: string | null }> {
   const mode = getPlatformMode();
   const sb = createServerAdminSupabaseClient();
-  if (!sb) return { listings: [], dbError: 'SUPABASE_NOT_CONFIGURED' };
+  if (!sb) {
+    let out = [...IN_MEMORY_LISTINGS];
+    if (filter.listingType && filter.listingType !== 'all') out = out.filter((l) => l.listing_type === filter.listingType);
+    if (filter.category && filter.category !== 'all_types' && filter.category !== 'all_rooms') {
+      out = out.filter((l) => l.category_id === filter.category);
+    }
+    if (filter.district && filter.district !== 'all') out = out.filter((l) => l.district_id === filter.district);
+    if (typeof filter.minPriceMinor === 'number' && filter.minPriceMinor > 0) {
+      out = out.filter((l) => l.price_minor >= filter.minPriceMinor!);
+    }
+    if (typeof filter.maxPriceMinor === 'number' && filter.maxPriceMinor > 0) {
+      out = out.filter((l) => l.price_minor <= filter.maxPriceMinor!);
+    }
+    if (typeof filter.bedrooms === 'number' && filter.bedrooms > 0) {
+      out = out.filter((l) => (l.bedrooms ?? 0) >= filter.bedrooms!);
+    }
+    if (filter.parking) out = out.filter((l) => (l.parking_spots ?? 0) >= 1);
+    if (filter.verifiedOnly) out = out.filter((l) => l.property_verified);
+    if (filter.recent7d) {
+      const cutoff = Date.now() - 7 * 86400_000;
+      out = out.filter((l) => new Date(l.created_at).getTime() >= cutoff);
+    }
+    if (filter.q) {
+      const q = filter.q.toLowerCase().trim();
+      if (q) {
+        out = out.filter(
+          (l) =>
+            l.title.toLowerCase().includes(q) ||
+            l.public_location_label.toLowerCase().includes(q) ||
+            l.description.toLowerCase().includes(q)
+        );
+      }
+    }
+    if (filter.sort === 'price_asc') out.sort((a, b) => a.price_minor - b.price_minor);
+    else if (filter.sort === 'price_desc') out.sort((a, b) => b.price_minor - a.price_minor);
+    else if (filter.sort === 'confirmed') out.sort((a, b) => new Date(b.confirmed_at).getTime() - new Date(a.confirmed_at).getTime());
+    else out.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+    return { listings: out.map((item) => sanitizePublicListingForMode(item, mode)), dbError: null };
+  }
 
   try {
     let query = sb.from('public_listings_view').select('*');
@@ -140,7 +179,10 @@ export async function fetchListingBySlug(
 ): Promise<{ listing: PublicListing | null; dbError: string | null }> {
   const mode = getPlatformMode();
   const sb = createServerAdminSupabaseClient();
-  if (!sb) return { listing: null, dbError: 'SUPABASE_NOT_CONFIGURED' };
+  if (!sb) {
+    const found = IN_MEMORY_LISTINGS.find((l) => l.slug === slug) || null;
+    return { listing: found ? sanitizePublicListingForMode(found, mode) : null, dbError: null };
+  }
 
   try {
     const { data, error } = await sb.from('public_listings_view').select('*').eq('slug', slug).maybeSingle();
@@ -157,7 +199,15 @@ export async function fetchAdvertiserProfile(
 ): Promise<{ profile: PublicAdvertiserProfile | null; listings: PublicListing[]; dbError: string | null }> {
   const mode = getPlatformMode();
   const sb = createServerAdminSupabaseClient();
-  if (!sb) return { profile: null, listings: [], dbError: 'SUPABASE_NOT_CONFIGURED' };
+  if (!sb) {
+    const prof = IN_MEMORY_PROFILES.find((p) => p.public_slug === slug) || null;
+    if (!prof) return { profile: null, listings: [], dbError: null };
+    const { id: _id, phone_e164: _phone, ...publicProf } = prof;
+    const listings = IN_MEMORY_LISTINGS.filter((l) => l.advertiser_slug === slug).map((l) =>
+      sanitizePublicListingForMode(l, mode)
+    );
+    return { profile: publicProf, listings, dbError: null };
+  }
 
   try {
     const { data: prof, error: profErr } = await sb

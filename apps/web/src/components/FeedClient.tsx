@@ -332,13 +332,16 @@ export function FeedClient({
             {segmentedAndChips}
           </div>
 
-          {/* Surface live database connection/permission errors transparently — never fall back to mock data */}
           {dbError && (
             <div className="pb-card-margin">
               <div className="notice notice-danger">
                 <span>
-                  <strong>Database error:</strong> {dbError}. Run{' '}
-                  <code>db/seeds/0003_grants_and_all_demo_data.sql</code> in Supabase SQL Editor to grant role access and load data.
+                  <strong>Database error:</strong> {dbError}.{' '}
+                  {/fetch failed|enotfound|econnrefused|etimedout/i.test(dbError) ? (
+                    <>Check that <code>SUPABASE_URL</code> is reachable (no quotes, spaces, or trailing slash) and outbound HTTPS to Supabase is allowed.</>
+                  ) : (
+                    <>Run <code>db/seeds/0003_grants_and_all_demo_data.sql</code> in Supabase SQL Editor to grant role access and load data.</>
+                  )}
                 </span>
               </div>
             </div>
