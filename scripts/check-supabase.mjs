@@ -21,15 +21,20 @@ if (!url || !secret) {
 }
 
 const restRes = await fetch(`${url}/rest/v1/`, { headers: { apikey: secret } });
-const bucketRes = await fetch(`${url}/storage/v1/bucket`, { headers: { apikey: secret } });
-const tableRes = await fetch(`${url}/rest/v1/platform_settings?select=platform_mode&limit=1`, {
-  headers: { apikey: secret },
+const viewRes = await fetch(`${url}/rest/v1/public_listings_view?select=id`, {
+  headers: { apikey: secret, Authorization: `Bearer ${secret}` },
 });
 
 console.log('SUPABASE_URL:', url);
 console.log('REST_API_HTTP:', restRes.status);
-console.log('STORAGE_API_HTTP:', bucketRes.status, 'BUCKETS:', bucketRes.ok ? (await bucketRes.json()).length : 'n/a');
-console.log('MIGRATIONS_APPLIED:', tableRes.status === 200);
-if (tableRes.status !== 200) {
-  console.log('NEXT_ACTION: Apply db/migrations/0001..0006.sql and db/seeds/0001..0002.sql in Supabase SQL Editor.');
+console.log('PUBLIC_LISTINGS_VIEW_HTTP:', viewRes.status);
+if (viewRes.status === 200) {
+  const rows = await viewRes.json();
+  console.log('LIVE_ACTIVE_LISTINGS:', rows.length);
+  console.log('SCHEMA_AND_GRANTS_READY: true');
+} else {
+  console.log('SCHEMA_AND_GRANTS_READY: false');
+  console.log('DETAIL:', (await viewRes.text()).slice(0, 220));
+  console.log('NEXT_ACTION: Run db/seeds/0003_grants_and_all_demo_data.sql in Supabase SQL Editor.');
 }
+console.log('CLOUDFLARE_R2_CONFIGURED:', Boolean(env.CLOUDFLARE_R2_ACCOUNT_ID && env.CLOUDFLARE_R2_ACCESS_KEY_ID && env.CLOUDFLARE_R2_SECRET_ACCESS_KEY));

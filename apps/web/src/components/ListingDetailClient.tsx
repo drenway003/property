@@ -54,10 +54,20 @@ export function ListingDetailClient({ listing }: { listing: PublicListing }) {
           ? 'FOR LEASE'
           : 'ROOM SHARING';
 
-  const submitReport = (e: React.FormEvent) => {
+  const submitReport = async (e: React.FormEvent) => {
     e.preventDefault();
-    setReportOpen(false);
-    showToast('Report submitted for moderation review');
+    try {
+      const res = await fetch(`/api/v1/listings/${encodeURIComponent(listing.slug)}/report`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: reportReason }),
+      });
+      if (!res.ok) throw new Error('Could not submit report');
+      setReportOpen(false);
+      showToast('Report submitted to Supabase moderation queue');
+    } catch {
+      showToast('Report failed — ensure database grants are applied');
+    }
   };
 
   return (

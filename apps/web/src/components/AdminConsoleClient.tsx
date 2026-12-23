@@ -1,37 +1,61 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { IconBack, IconShieldCheck } from './Icons';
 
 type QueueTab = 'listings' | 'user_verif' | 'prop_verif' | 'business' | 'reports' | 'deletions' | 'platform';
 
-const MOCK_QUEUES = {
-  listings: [
-    { id: 'LST-401', title: '2BR House in Katugastota', district: 'Kandy', age: '3h', status: 'pending' },
-    { id: 'LST-402', title: 'Bed space near Havelock Town', district: 'Colombo', age: '7h', status: 'pending' },
-  ],
-  user_verif: [
-    { id: 'UV-112', name: 'Sample Owner A', district: 'Kandy', method: 'External phone call', masked: '****56789V', status: 'pending' },
-    { id: 'UV-113', name: 'Sample Agent B', district: 'Colombo', method: 'External video', masked: '********3412', status: 'info_required' },
-  ],
-  prop_verif: [
-    { id: 'PV-088', title: 'Modern 3BR House (Rev 1)', district: 'Kandy', evidence: 'Deed + Utility', status: 'pending' },
-  ],
-  business: [
-    { id: 'BZ-014', name: 'Lanka Homes Demo', type: 'registered_company', br: 'PV-DEMO-001', status: 'under_review' },
-  ],
-  reports: [
-    { id: 'RP-201', target: 'PB-KND902', reason: 'Wrong price', district: 'Kandy', credible: 2, status: 'open' },
-  ],
-  deletions: [
-    { id: 'DEL-8A2C', source: 'web_public', sla: '29 days left', status: 'access_revoked' },
-  ],
+interface AdminQueuesPayload {
+  platform_mode: 'FREE' | 'PAID';
+  listings: Array<{ id: string; public_code: string; title: string; district_id: string; status: string; created_at: string }>;
+  user_verif: Array<{ id: string; profile_id: string; assigned_district_id: string | null; status: string; external_method: string | null; minimal_note: string | null }>;
+  prop_verif: Array<{ id: string; listing_id: string; district_id: string; status: string; evidence_types: string[]; minimal_note: string | null }>;
+  business: Array<{ id: string; trading_name: string; business_type: string; registration_no_normalized: string | null; district_id: string | null; status: string }>;
+  reports: Array<{ id: string; target_type: string; target_id: string; district_id: string | null; reason: string; credible: boolean; status: string }>;
+  deletions: Array<{ id: string; receipt_code: string; source: string; status: string; due_at: string }>;
+}
+
+const EMPTY_QUEUES: AdminQueuesPayload = {
+  platform_mode: 'FREE',
+  listings: [],
+  user_verif: [],
+  prop_verif: [],
+  business: [],
+  reports: [],
+  deletions: [],
 };
 
 export function AdminConsoleClient({ platformMode }: { platformMode: 'FREE' | 'PAID' }) {
   const [tab, setTab] = useState<QueueTab>('listings');
   const [districtScope, setDistrictScope] = useState<'all' | 'kandy' | 'colombo'>('all');
+  const [queues, setQueues] = useState<AdminQueuesPayload>({ ...EMPTY_QUEUES, platform_mode: platformMode });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError(null);
+    fetch(`/api/v1/admin/queues?district=${encodeURIComponent(districtScope)}`, { cache: 'no-store' })
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || data.error || 'Failed to load live queues');
+        return data as AdminQueuesPayload;
+      })
+      .then((data) => {
+        if (active) setQueues(data);
+      })
+      .catch((e: Error) => {
+        if (active) setError(e.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [districtScope]);
 
   const navItems: Array<[QueueTab, string]> = [
     ['listings', 'Listing review queue'],
@@ -50,7 +74,7 @@ export function AdminConsoleClient({ platformMode }: { platformMode: 'FREE' | 'P
           <IconBack size={22} />
         </Link>
         <span className="logo">Property Book</span>
-        <span className="tag tag-promoted">Staff console (demo)</span>
+        <span className="tag tag-promoted">Staff console (live DB)</span>
         <div className="grow" />
         <select
           className="field"
@@ -81,7 +105,6 @@ export function AdminConsoleClient({ platformMode }: { platformMode: 'FREE' | 'P
         </aside>
 
         <main className="grow page-pad col gap-4">
-          {/* Mobile tab chips */}
           <div className="chip-scroll pb-mobile-flex">
             {navItems.map(([id, label]) => (
               <button key={id} type="button" className={`chip ${tab === id ? 'on' : ''}`} onClick={() => setTab(id)}>
@@ -90,11 +113,19 @@ export function AdminConsoleClient({ platformMode }: { platformMode: 'FREE' | 'P
             ))}
           </div>
 
+          {error && (
+            <div className="notice notice-danger">
+              <span>
+                <strong>Database error:</strong> {error}. Run <code>db/seeds/0003_grants_and_all_demo_data.sql</code> in Supabase SQL Editor.
+              </span>
+            </div>
+          )}
+
           <div className="stat-row" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
-            <div className="card stat"><span className="xs muted">Platform mode</span><span className="stat-n" style={{ color: 'var(--c-success)' }}>{platformMode}</span></div>
-            <div className="card stat"><span className="xs muted">Pending listings</span><span className="stat-n">{MOCK_QUEUES.listings.length}</span></div>
-            <div className="card stat"><span className="xs muted">Identity queue</span><span className="stat-n">{MOCK_QUEUES.user_verif.length}</span></div>
-            <div className="card stat"><span className="xs muted">Active deletions</span><span className="stat-n">{MOCK_QUEUES.deletions.length}</span></div>
+            <div className="card stat"><span className="xs muted">Platform mode</span><span className="stat-n" style={{ color: 'var(--c-success)' }}>{queues.platform_mode}</span></div>
+            <div className="card stat"><span className="xs muted">Pending listings</span><span className="stat-n">{loading ? '…' : queues.listings.length}</span></div>
+            <div className="card stat"><span className="xs muted">Identity queue</span><span className="stat-n">{loading ? '…' : queues.user_verif.length}</span></div>
+            <div className="card stat"><span className="xs muted">Active deletions</span><span className="stat-n">{loading ? '…' : queues.deletions.length}</span></div>
           </div>
 
           {tab === 'platform' ? (
@@ -117,71 +148,88 @@ export function AdminConsoleClient({ platformMode }: { platformMode: 'FREE' | 'P
               <table className="tbl">
                 <thead>
                   <tr>
-                    <th>ID</th>
+                    <th>ID / Code</th>
                     <th>Item</th>
                     <th>Scope / Details</th>
                     <th>Status</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {tab === 'listings' &&
-                    MOCK_QUEUES.listings
-                      .filter((r) => districtScope === 'all' || r.district.toLowerCase() === districtScope)
-                      .map((r) => (
-                        <tr key={r.id}>
-                          <td className="bold">{r.id}</td>
-                          <td>{r.title}</td>
-                          <td className="muted">{r.district} · waiting {r.age}</td>
-                          <td><span className="tag tag-pending">{r.status}</span></td>
-                        </tr>
-                      ))}
-                  {tab === 'user_verif' &&
-                    MOCK_QUEUES.user_verif
-                      .filter((r) => districtScope === 'all' || r.district.toLowerCase() === districtScope)
-                      .map((r) => (
-                        <tr key={r.id}>
-                          <td className="bold">{r.id}</td>
-                          <td>{r.name} ({r.masked})</td>
-                          <td className="muted">{r.district} · {r.method}</td>
-                          <td><span className="tag tag-pending">{r.status}</span></td>
-                        </tr>
-                      ))}
-                  {tab === 'prop_verif' &&
-                    MOCK_QUEUES.prop_verif.map((r) => (
-                      <tr key={r.id}>
-                        <td className="bold">{r.id}</td>
-                        <td>{r.title}</td>
-                        <td className="muted">{r.district} · {r.evidence}</td>
-                        <td><span className="tag tag-pending">{r.status}</span></td>
-                      </tr>
-                    ))}
-                  {tab === 'business' &&
-                    MOCK_QUEUES.business.map((r) => (
-                      <tr key={r.id}>
-                        <td className="bold">{r.id}</td>
-                        <td>{r.name}</td>
-                        <td className="muted">{r.type} · BR {r.br}</td>
-                        <td><span className="tag tag-pending">{r.status}</span></td>
-                      </tr>
-                    ))}
-                  {tab === 'reports' &&
-                    MOCK_QUEUES.reports.map((r) => (
-                      <tr key={r.id}>
-                        <td className="bold">{r.id}</td>
-                        <td>{r.target} · {r.reason}</td>
-                        <td className="muted">{r.district} · {r.credible} credible</td>
-                        <td><span className="tag tag-rejected">{r.status}</span></td>
-                      </tr>
-                    ))}
-                  {tab === 'deletions' &&
-                    MOCK_QUEUES.deletions.map((r) => (
-                      <tr key={r.id}>
-                        <td className="bold">{r.id}</td>
-                        <td>Source: {r.source}</td>
-                        <td className="muted">SLA: {r.sla}</td>
-                        <td><span className="tag tag-active">{r.status}</span></td>
-                      </tr>
-                    ))}
+                  {loading && (
+                    <tr><td colSpan={4} className="muted">Loading live records from Supabase...</td></tr>
+                  )}
+
+                  {!loading && tab === 'listings' && queues.listings.length === 0 && (
+                    <tr><td colSpan={4} className="muted">No pending listings in this scope.</td></tr>
+                  )}
+                  {!loading && tab === 'listings' && queues.listings.map((r) => (
+                    <tr key={r.id}>
+                      <td className="bold">{r.public_code}</td>
+                      <td>{r.title}</td>
+                      <td className="muted">{r.district_id}</td>
+                      <td><span className="tag tag-pending">{r.status}</span></td>
+                    </tr>
+                  ))}
+
+                  {!loading && tab === 'user_verif' && queues.user_verif.length === 0 && (
+                    <tr><td colSpan={4} className="muted">No user verification requests in this scope.</td></tr>
+                  )}
+                  {!loading && tab === 'user_verif' && queues.user_verif.map((r) => (
+                    <tr key={r.id}>
+                      <td className="bold">{r.id.slice(0, 8)}</td>
+                      <td>{r.minimal_note || r.profile_id.slice(0, 8)}</td>
+                      <td className="muted">{r.assigned_district_id || 'central'} · {r.external_method || 'pending'}</td>
+                      <td><span className="tag tag-pending">{r.status}</span></td>
+                    </tr>
+                  ))}
+
+                  {!loading && tab === 'prop_verif' && queues.prop_verif.length === 0 && (
+                    <tr><td colSpan={4} className="muted">No property verification requests in this scope.</td></tr>
+                  )}
+                  {!loading && tab === 'prop_verif' && queues.prop_verif.map((r) => (
+                    <tr key={r.id}>
+                      <td className="bold">{r.id.slice(0, 8)}</td>
+                      <td>{r.minimal_note || r.listing_id.slice(0, 8)}</td>
+                      <td className="muted">{r.district_id} · {(r.evidence_types || []).join(', ')}</td>
+                      <td><span className="tag tag-pending">{r.status}</span></td>
+                    </tr>
+                  ))}
+
+                  {!loading && tab === 'business' && queues.business.length === 0 && (
+                    <tr><td colSpan={4} className="muted">No business profiles in this scope.</td></tr>
+                  )}
+                  {!loading && tab === 'business' && queues.business.map((r) => (
+                    <tr key={r.id}>
+                      <td className="bold">{r.registration_no_normalized || r.id.slice(0, 8)}</td>
+                      <td>{r.trading_name}</td>
+                      <td className="muted">{r.business_type} · {r.district_id || '—'}</td>
+                      <td><span className="tag tag-pending">{r.status}</span></td>
+                    </tr>
+                  ))}
+
+                  {!loading && tab === 'reports' && queues.reports.length === 0 && (
+                    <tr><td colSpan={4} className="muted">No abuse reports in this scope.</td></tr>
+                  )}
+                  {!loading && tab === 'reports' && queues.reports.map((r) => (
+                    <tr key={r.id}>
+                      <td className="bold">{r.id.slice(0, 8)}</td>
+                      <td>{r.target_type} · {r.reason}</td>
+                      <td className="muted">{r.district_id || '—'} · {r.credible ? 'credible' : 'review'}</td>
+                      <td><span className="tag tag-rejected">{r.status}</span></td>
+                    </tr>
+                  ))}
+
+                  {!loading && tab === 'deletions' && queues.deletions.length === 0 && (
+                    <tr><td colSpan={4} className="muted">No deletion requests found.</td></tr>
+                  )}
+                  {!loading && tab === 'deletions' && queues.deletions.map((r) => (
+                    <tr key={r.id}>
+                      <td className="bold">{r.receipt_code}</td>
+                      <td>Source: {r.source}</td>
+                      <td className="muted">Due: {new Date(r.due_at).toLocaleDateString('en-LK')}</td>
+                      <td><span className="tag tag-active">{r.status}</span></td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
@@ -189,7 +237,7 @@ export function AdminConsoleClient({ platformMode }: { platformMode: 'FREE' | 'P
 
           <div className="notice notice-info">
             <span>
-              Production requires staff MFA, 30-minute idle timeout, append-only audit logs, and district RLS enforcement (<code>db/migrations/0006_rls_policies.sql</code>). Conflict-of-interest checks forbid admins from reviewing their own listings.
+              All queues above read live from Supabase PostgreSQL (<code>/api/v1/admin/queues</code>) with zero hardcoded mock data. Production enforces staff MFA, 30-minute idle timeout, append-only audit logs, and district RLS.
             </span>
           </div>
         </main>

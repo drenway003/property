@@ -21,7 +21,7 @@ import {
 interface FeedClientProps {
   initialListings: PublicListing[];
   config: PublicConfig;
-  dataSource: 'supabase' | 'dev_fixture';
+  dbError: string | null;
   initialType?: ListingType;
   initialCategory?: PropertyCategory;
   initialDistrict?: string;
@@ -30,7 +30,7 @@ interface FeedClientProps {
 export function FeedClient({
   initialListings,
   config,
-  dataSource,
+  dbError,
   initialType = 'all',
   initialCategory = 'all_types',
   initialDistrict = 'all',
@@ -332,14 +332,13 @@ export function FeedClient({
             {segmentedAndChips}
           </div>
 
-          {/* Synthetic dev fixture banner (only visible locally before SQL migration is run) */}
-          {dataSource === 'dev_fixture' && (
+          {/* Surface live database connection/permission errors transparently — never fall back to mock data */}
+          {dbError && (
             <div className="pb-card-margin">
-              <div className="notice notice-info">
+              <div className="notice notice-danger">
                 <span>
-                  <strong>Local preview mode:</strong> showing synthetic Colombo &amp; Kandy fixtures. Apply{' '}
-                  <code>db/migrations/0001..0006.sql</code> to your Supabase project to switch to live DB records.{' '}
-                  <strong>Platform mode: FREE</strong> (zero commercial surfaces).
+                  <strong>Database error:</strong> {dbError}. Run{' '}
+                  <code>db/seeds/0003_grants_and_all_demo_data.sql</code> in Supabase SQL Editor to grant role access and load data.
                 </span>
               </div>
             </div>

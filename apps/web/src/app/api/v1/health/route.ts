@@ -1,30 +1,31 @@
 import { NextResponse } from 'next/server';
 import { createServerAdminSupabaseClient, getPlatformMode, getSupabaseUrl } from '@/lib/supabase';
+import { isR2Configured } from '@/lib/r2';
 
 export async function GET() {
   const url = getSupabaseUrl();
   const mode = getPlatformMode();
   let supabaseReachable = false;
-  let schemaMigrated = false;
-  let storageBuckets = 0;
+  let schemaReady = false;
+  let dbError: string | null = null;
+  let activeListings = 0;
 
   const sb = createServerAdminSupabaseClient();
   if (sb && url) {
     try {
-      const { error } = await sb.from('platform_settings').select('platform_mode').eq('id', 1).maybeSingle();
+      const { error, count } = await sb
+        .from('public_listings_view')
+        .select('id', { count: 'exact', head: true });
       supabaseReachable = true;
-      schemaMigrated = !error;
-    } catch {
-      supabaseReachable = false;
-    }
-    try {
-      const { data: buckets, error } = await sb.storage.listBuckets();
-      if (!error && Array.isArray(buckets)) {
-        supabaseReachable = true;
-        storageBuckets = buckets.length;
+      if (error) {
+        schemaReady = false;
+        dbError = error.message;
+      } else {
+        schemaReady = true;
+        activeListings = count ?? 0;
       }
-    } catch {
-      // ignore
+    } catch (e) {
+      dbError = (e as Error).message;
     }
   }
 
@@ -35,8 +36,12 @@ export async function GET() {
     supabase: {
       configured: Boolean(url),
       reachable: supabaseReachable,
-      schema_migrated: schemaMigrated,
-      storage_buckets: storageBuckets,
+      schema_ready: schemaReady,
+      active_listings: activeListings,
+      error: dbError,
+    },
+    cloudflare_r2: {
+      configured: isR2Configured(),
     },
     pwa_disabled: true,
     timestamp: new Date().toISOString(),

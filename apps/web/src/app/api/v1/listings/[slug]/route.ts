@@ -3,9 +3,12 @@ import { fetchListingBySlug } from '@/lib/repository';
 
 export async function GET(_req: NextRequest, context: { params: Promise<{ slug: string }> }) {
   const { slug } = await context.params;
-  const { listing, source } = await fetchListingBySlug(slug);
+  const { listing, dbError } = await fetchListingBySlug(slug);
+  if (dbError) {
+    return NextResponse.json({ error: 'DB_ERROR', message: dbError }, { status: 503 });
+  }
   if (!listing) {
     return NextResponse.json({ error: 'LISTING_UNAVAILABLE', message: 'Listing not found or unavailable.' }, { status: 404 });
   }
-  return NextResponse.json({ item: listing, data_source: source }, { headers: { 'Cache-Control': 'no-store' } });
+  return NextResponse.json({ item: listing, data_source: 'supabase' }, { headers: { 'Cache-Control': 'no-store' } });
 }

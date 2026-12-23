@@ -1,0 +1,49 @@
+import crypto from 'node:crypto';
+import { NextRequest, NextResponse } from 'next/server';
+import { createServerAdminSupabaseClient } from '@/lib/supabase';
+
+const ALLOWED_REASONS = new Set(['scam', 'wrong_price', 'duplicate', 'sold_rented', 'abusive', 'unsafe', 'other']);
+
+export async function POST(req: NextRequest, context: { params: Promise<{ slug: string }> }) {
+  const { slug } = await context.params;
+  const sb = createServerAdminSupabaseClient();
+  if (!sb) return NextResponse.json({ error: 'SUPABASE_NOT_CONFIGURED' }, { status: 503 });
+
+  let body: { reason?: string; details?: string };
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: 'INVALID_BODY' }, { status: 422 });
+  }
+
+  const reason = ALLOWED_REASONS.has(body.reason || '') ? String(body.reason) : 'other';
+
+  const { data: listing, error: lErr } = await sb
+    .from('listings')
+    .select('id, district_id')
+    .eq('slug', slug)
+    .maybeSingle();
+
+  if (lErr) return NextResponse.json({ error: 'DB_ERROR', message: lErr.message }, { status: 503 });
+  if (!listing) return NextResponse.json({ error: 'LISTING_UNAVAILABLE' }, { status: 404 });
+
+  const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
+  const reporterHash = crypto.createHash('sha256').update(`${ip}:${listing.id}`).digest('hex').slice(0, 16);
+
+  const { data, error } = await sb
+    .from('reports')
+    .insert({
+      target_type: 'listing',
+      target_id: listing.id,
+      district_id: listing.district_id,
+      reporter_hash: reporterHash,
+      reason,
+      details: body.details?.slice(0, 500) || null,
+      status: 'open',
+    })
+    .select('id, status')
+    .single();
+
+  if (error) return NextResponse.json({ error: 'DB_ERROR', message: error.message }, { status: 400 });
+  return NextResponse.json({ report: data }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
+}

@@ -7,7 +7,7 @@ import { IconBack } from './Icons';
 
 export function QrBoardClient({ listing, qrSvg }: { listing: PublicListing; qrSvg: string }) {
   const [showPhone, setShowPhone] = useState(false);
-  const [phoneInput, setPhoneInput] = useState('077 000 0101');
+  const [phoneInput, setPhoneInput] = useState('');
   const headline = listing.listing_type === 'buy' ? 'FOR SALE' : 'TO LET';
   const periodLabel =
     listing.price_period === 'month' ? 'per month' : listing.price_period === 'person_month' ? 'per person / month' : listing.price_period === 'perch' ? 'per perch' : '';

@@ -10,7 +10,10 @@ export default async function HomePage({
   searchParams: Promise<{ type?: string; category?: string; district?: string }>;
 }) {
   const sp = await searchParams;
-  const [{ config }, { listings, source }] = await Promise.all([fetchPublicConfig(), fetchListings()]);
+  const [{ config, dbError: cfgErr }, { listings, dbError: listErr }] = await Promise.all([
+    fetchPublicConfig(),
+    fetchListings(),
+  ]);
 
   const validTypes: ListingType[] = ['all', 'rent', 'buy', 'lease', 'sharing'];
   const initialType = validTypes.includes(sp.type as ListingType) ? (sp.type as ListingType) : 'all';
@@ -19,7 +22,7 @@ export default async function HomePage({
     <FeedClient
       initialListings={listings}
       config={config}
-      dataSource={source}
+      dbError={cfgErr || listErr}
       initialType={initialType}
       initialCategory={(sp.category as PropertyCategory) || (initialType === 'sharing' ? 'all_rooms' : 'all_types')}
       initialDistrict={sp.district || 'all'}

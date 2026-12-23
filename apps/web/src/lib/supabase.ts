@@ -1,4 +1,4 @@
-// Supabase client & server helpers + safe dev synthetic fallback
+// Supabase client & server helpers.
 // NEVER exposes SUPABASE_SECRET_KEY to the browser.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { PlatformMode } from '@property-book/contracts';
@@ -6,10 +6,6 @@ import type { PlatformMode } from '@property-book/contracts';
 export function getPlatformMode(): PlatformMode {
   const raw = (process.env.PLATFORM_MODE || process.env.NEXT_PUBLIC_PLATFORM_MODE || 'FREE').toUpperCase();
   return raw === 'PAID' ? 'PAID' : 'FREE';
-}
-
-export function isDevFallbackAllowed(): boolean {
-  return process.env.ALLOW_DEV_SEED_FALLBACK === 'true' && process.env.NODE_ENV !== 'production';
 }
 
 export function getSupabaseUrl(): string | undefined {
