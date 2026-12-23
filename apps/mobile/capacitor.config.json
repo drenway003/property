@@ -1,0 +1,18 @@
+{
+  "appId": "lk.propertybook.app",
+  "appName": "Property Book",
+  "webDir": "dist",
+  "server": {
+    "url": "http://10.0.2.2:3000",
+    "cleartext": true
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": ["badge", "sound", "alert"]
+    }
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "note": "Owner must confirm final production package ID and HTTPS origin before building release AAB. NO PWA or service worker."
+}

@@ -1,0 +1,43 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Next.js / builds
+.next/
+out/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Secrets & environments (NEVER commit secrets!)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.keystore
+*.jks
+google-services.json
+GoogleService-Info.plist
+
+# Local logs / OS / editors
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Capacitor generated native builds
+apps/mobile/android/app/build/
+apps/mobile/ios/App/Pods/
+apps/mobile/dist/
+
+# Test artifacts
+playwright-report/
+test-results/
+tmp/

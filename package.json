@@ -1,0 +1,22 @@
+{
+  "name": "property-book",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Property Book — Sri Lankan real estate marketplace (Next.js SSR + Capacitor Android + Supabase)",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm --workspace=@property-book/web run dev",
+    "build": "npm --workspace=@property-book/web run build",
+    "start": "npm --workspace=@property-book/web run start",
+    "lint": "npm --workspace=@property-book/web run lint",
+    "typecheck": "npm --workspace=@property-book/web run typecheck",
+    "test": "node --test tests/*.test.mjs",
+    "verify:design-lock": "node scripts/verify-design-lock.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
