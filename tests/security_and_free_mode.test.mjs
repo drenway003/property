@@ -73,3 +73,24 @@ test('Sandbox OTP is one-time, expires, and hides automatically when live SMS pr
   assert.match(otpLib, /EXPOSE_SANDBOX_OTP === 'false'/);
   assert.match(otpLib, /timingSafeEqual/);
 });
+
+test('Granular admin_permissions enforced in requireStaff, actions, team, and audit APIs', () => {
+  const authLib = fs.readFileSync(path.join(root, 'apps/web/src/lib/auth.ts'), 'utf8');
+  assert.match(authLib, /admin_permissions/);
+  assert.match(authLib, /hasStaffPermission/);
+  assert.match(authLib, /PERMISSION_DENIED/);
+
+  const teamRoute = fs.readFileSync(path.join(root, 'apps/web/src/app/api/v1/admin/team/route.ts'), 'utf8');
+  assert.match(teamRoute, /requireStaff\(req, \['super_admin'\]\)/);
+
+  const actionsRoute = fs.readFileSync(path.join(root, 'apps/web/src/app/api/v1/admin/actions/route.ts'), 'utf8');
+  assert.match(actionsRoute, /listings\.review/);
+  assert.match(actionsRoute, /verification\.user/);
+  assert.match(actionsRoute, /verification\.property/);
+  assert.match(actionsRoute, /business\.review/);
+  assert.match(actionsRoute, /reports\.manage/);
+
+  const auditRoute = fs.readFileSync(path.join(root, 'apps/web/src/app/api/v1/admin/audit/route.ts'), 'utf8');
+  assert.match(auditRoute, /requireStaff\(/);
+  assert.match(auditRoute, /actor_profile_id/);
+});

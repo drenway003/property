@@ -24,8 +24,10 @@ export interface AuthUser {
   verified: boolean;
   business: boolean;
   staff_role: 'super_admin' | 'central_admin' | 'area_admin' | 'support' | 'finance' | null;
+  staff_id: string | null;
   staff_mfa_enabled: boolean;
   assigned_districts: string[];
+  admin_permissions: string[];
   contact_visibility: { call: boolean; whatsapp: boolean };
   notification_prefs: { transactional: boolean; alerts: boolean; marketing: boolean };
 }
@@ -182,8 +184,10 @@ export async function resolveAuthUserFromProfile(
   if (error || !profile || profile.account_state !== 'active') return null;
 
   let staffRole: AuthUser['staff_role'] = null;
+  let staffId: string | null = null;
   let staffMfaEnabled = false;
   let assignedDistricts: string[] = [];
+  let adminPermissions: string[] = [];
 
   const { data: staff } = await sbAdmin
     .from('staff_accounts')
@@ -193,14 +197,18 @@ export async function resolveAuthUserFromProfile(
 
   if (staff && staff.active && !staff.revoked_at) {
     staffRole = staff.staff_role as AuthUser['staff_role'];
+    staffId = staff.id;
     staffMfaEnabled = Boolean(staff.mfa_enabled);
-    const { data: dists } = await sbAdmin
-      .from('admin_districts')
-      .select('district_id, valid_until')
-      .eq('staff_id', staff.id);
+    const [{ data: dists }, { data: perms }] = await Promise.all([
+      sbAdmin.from('admin_districts').select('district_id, valid_until').eq('staff_id', staff.id),
+      sbAdmin.from('admin_permissions').select('permission, valid_until').eq('staff_id', staff.id),
+    ]);
     assignedDistricts = (dists || [])
       .filter((d) => !d.valid_until || new Date(d.valid_until).getTime() > Date.now())
       .map((d) => d.district_id);
+    adminPermissions = (perms || [])
+      .filter((p) => !p.valid_until || new Date(p.valid_until).getTime() > Date.now())
+      .map((p) => p.permission);
   }
 
   const verified =
@@ -224,8 +232,10 @@ export async function resolveAuthUserFromProfile(
     verified,
     business: profile.business_status === 'approved',
     staff_role: staffRole,
+    staff_id: staffId,
     staff_mfa_enabled: staffMfaEnabled,
     assigned_districts: assignedDistricts,
+    admin_permissions: adminPermissions,
     contact_visibility: {
       call: profile.contact_visibility?.call !== false,
       whatsapp: profile.contact_visibility?.whatsapp !== false,
@@ -265,9 +275,17 @@ export async function requireUser(req: NextRequest): Promise<{ user: AuthUser } 
   return { user };
 }
 
+export function hasStaffPermission(user: AuthUser, permission: string): boolean {
+  if (!user.staff_role) return false;
+  if (user.staff_role === 'super_admin') return true;
+  if (user.admin_permissions.includes('*')) return true;
+  return user.admin_permissions.includes(permission);
+}
+
 export async function requireStaff(
   req: NextRequest,
-  allowedRoles?: Array<NonNullable<AuthUser['staff_role']>>
+  allowedRoles?: Array<NonNullable<AuthUser['staff_role']>>,
+  requiredPermission?: string
 ): Promise<{ user: AuthUser } | { response: NextResponse }> {
   const auth = await requireUser(req);
   if ('response' in auth) return auth;
@@ -284,6 +302,14 @@ export async function requireStaff(
     return {
       response: NextResponse.json(
         { error: 'FORBIDDEN', message: 'Insufficient staff role for this action.' },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } }
+      ),
+    };
+  }
+  if (requiredPermission && !hasStaffPermission(user, requiredPermission)) {
+    return {
+      response: NextResponse.json(
+        { error: 'PERMISSION_DENIED', message: `Missing permission: ${requiredPermission}` },
         { status: 403, headers: { 'Cache-Control': 'no-store' } }
       ),
     };
