@@ -9,6 +9,8 @@ export function DeleteAccountClient() {
   const { user, clearSession } = useAppState();
   const [phone, setPhone] = useState(user?.phone_e164 || '');
   const [otp, setOtp] = useState('');
+  const [sandboxOtp, setSandboxOtp] = useState<string | null>(null);
+  const [otpBusy, setOtpBusy] = useState(false);
   const [reason, setReason] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -115,8 +117,45 @@ export function DeleteAccountClient() {
               <>
                 <label className="col gap-1">
                   <span className="field-label">Registered mobile number</span>
-                  <input className="input" type="tel" placeholder="077 123 4567" value={phone} onChange={(e) => setPhone(e.target.value)} required />
+                  <div className="row gap-2">
+                    <input className="input grow" type="tel" placeholder="077 123 4567" value={phone} onChange={(e) => setPhone(e.target.value)} required />
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={otpBusy || !phone.trim()}
+                      onClick={async () => {
+                        setError(null);
+                        setSandboxOtp(null);
+                        setOtpBusy(true);
+                        try {
+                          const res = await fetch('/api/v1/auth/otp/request', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'PropertyBook' },
+                            body: JSON.stringify({ phone, purpose: 'delete_account' }),
+                          });
+                          const data = await res.json().catch(() => ({}));
+                          if (!res.ok) throw new Error(data.message || 'Could not generate OTP.');
+                          if (data.sandbox_otp) setSandboxOtp(String(data.sandbox_otp));
+                        } catch (err) {
+                          setError((err as Error).message);
+                        } finally {
+                          setOtpBusy(false);
+                        }
+                      }}
+                    >
+                      {otpBusy ? 'Sending...' : 'Send OTP'}
+                    </button>
+                  </div>
                 </label>
+                {sandboxOtp && (
+                  <div className="notice notice-success row between" role="status">
+                    <span>
+                      <strong>Test OTP:</strong>{' '}
+                      <span className="md bold" style={{ letterSpacing: '0.16em' }}>{sandboxOtp}</span>
+                    </span>
+                    <button type="button" className="btn btn-sm" onClick={() => setOtp(sandboxOtp)}>Fill</button>
+                  </div>
+                )}
                 <label className="col gap-1">
                   <span className="field-label">6-digit OTP verification code</span>
                   <input className="input" inputMode="numeric" maxLength={6} placeholder="123456" value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))} required />

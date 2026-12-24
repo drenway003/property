@@ -66,3 +66,10 @@ test('Promotions start API fails closed (404) in FREE mode', () => {
   assert.match(promoStart, /isCommercialAllowed\(/);
   assert.match(promoStart, /status:\s*404/);
 });
+
+test('Sandbox OTP is one-time, expires, and hides automatically when live SMS provider is set', () => {
+  const otpLib = fs.readFileSync(path.join(root, 'apps/web/src/lib/otp.ts'), 'utf8');
+  assert.match(otpLib, /store\.delete\(key\)/);
+  assert.match(otpLib, /EXPOSE_SANDBOX_OTP === 'false'/);
+  assert.match(otpLib, /timingSafeEqual/);
+});

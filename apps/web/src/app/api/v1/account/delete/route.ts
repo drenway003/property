@@ -8,6 +8,7 @@ import {
   getAuthenticatedUser,
   getClientIp,
 } from '@/lib/auth';
+import { consumeOtp } from '@/lib/otp';
 import { createServerAdminSupabaseClient } from '@/lib/supabase';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
@@ -98,15 +99,53 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         error: 'OTP_REQUIRED',
-        message: 'Sign in to delete immediately, or request a 6-digit OTP to verify ownership of your registered number.',
+        message: 'Request and enter the 6-digit OTP to verify ownership of your registered number.',
       },
       { status: 401, headers: NO_STORE }
     );
   }
 
-  // Record a received request for staff verification until live SMS OTP provider is connected
+  const verifiedOtp = consumeOtp(norm.e164, 'delete_account', otp);
+  if (!verifiedOtp.ok) {
+    return NextResponse.json(
+      { error: verifiedOtp.error, message: verifiedOtp.message },
+      { status: verifiedOtp.error === 'TOO_MANY_ATTEMPTS' ? 429 : 400, headers: NO_STORE }
+    );
+  }
+
+  // Record a verified deletion request (neutral message avoids enumerating phone existence)
   const receipt = 'DEL-' + crypto.randomBytes(4).toString('hex').toUpperCase();
   const dueAt = new Date(Date.now() + 30 * 86400_000).toISOString();
+  const { data: matchedProfile } = await sb.from('profiles').select('id').eq('phone_e164', norm.e164).maybeSingle();
+
+  if (matchedProfile?.id) {
+    const { data: rpcData } = await sb.rpc('initiate_account_deletion', {
+      p_profile_id: matchedProfile.id,
+      p_source: 'web_public',
+      p_reason: body.reason?.slice(0, 500) || null,
+      p_idempotency_key: `del-pub-${matchedProfile.id}-${new Date().toISOString().slice(0, 10)}`,
+    });
+    const row = Array.isArray(rpcData) ? rpcData[0] : null;
+    if (row?.receipt_code) {
+      return NextResponse.json(
+        {
+          receipt_code: row.receipt_code,
+          status: row.status,
+          source: 'web_public',
+          due_at: row.due_at,
+          target_sla_days: 30,
+          message: 'If an account matches this number, your deletion request has been verified and queued.',
+          steps: [
+            { name: 'Deletion request received', status: 'completed' },
+            { name: 'Phone ownership verified via one-time OTP', status: 'completed' },
+            { name: 'Unpublish & permanent purge', status: 'pending' },
+          ],
+        },
+        { status: 202, headers: NO_STORE }
+      );
+    }
+  }
+
   await sb.from('deletion_requests').insert({
     receipt_code: receipt,
     source: 'web_public',
@@ -123,10 +162,10 @@ export async function POST(req: NextRequest) {
       source: 'web_public',
       due_at: dueAt,
       target_sla_days: 30,
-      message: 'If an account matches this number, your deletion request has been logged for verification and processing.',
+      message: 'If an account matches this number, your deletion request has been verified and queued.',
       steps: [
         { name: 'Deletion request received', status: 'completed' },
-        { name: 'Phone ownership check (SMS OTP provider pending)', status: 'pending' },
+        { name: 'Phone ownership verified via one-time OTP', status: 'completed' },
         { name: 'Unpublish & permanent purge', status: 'pending' },
       ],
     },
