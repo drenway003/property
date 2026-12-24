@@ -6,8 +6,9 @@ import { useAppState } from './AppState';
 import { IconBack, IconCheck, IconWarning } from './Icons';
 
 export function DeleteAccountClient() {
-  const { setDemoUser } = useAppState();
-  const [phone, setPhone] = useState('');
+  const { user, clearSession } = useAppState();
+  const [phone, setPhone] = useState(user?.phone_e164 || '');
+  const [otp, setOtp] = useState('');
   const [reason, setReason] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -16,6 +17,7 @@ export function DeleteAccountClient() {
     receipt_code: string;
     status: string;
     due_at: string;
+    message?: string;
     steps: Array<{ name: string; status: string }>;
   } | null>(null);
 
@@ -30,12 +32,19 @@ export function DeleteAccountClient() {
     try {
       const res = await fetch('/api/v1/account/delete', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone, reason, confirm, source: 'web_public' }),
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'PropertyBook' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          phone,
+          otp: user ? undefined : otp,
+          reason,
+          confirm,
+          source: user ? 'in_app' : 'web_public',
+        }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message || 'Could not initiate deletion');
-      setDemoUser(null);
+      if (user) await clearSession();
       setReceipt(data);
     } catch (err) {
       setError((err as Error).message);
@@ -47,7 +56,7 @@ export function DeleteAccountClient() {
   return (
     <div className="col" style={{ minHeight: '100vh', background: 'var(--c-bg)' }}>
       <header className="topbar">
-        <Link href="/profile" className="icon-btn" aria-label="Back" style={{ marginLeft: -8 }}>
+        <Link href="/settings" className="icon-btn" aria-label="Back" style={{ marginLeft: -8 }}>
           <IconBack size={22} />
         </Link>
         <span className="grow bold">Delete account</span>
@@ -60,10 +69,10 @@ export function DeleteAccountClient() {
               <span className="tag tag-active">Request received</span>
               <span className="xs muted">{receipt.receipt_code}</span>
             </div>
-            <h1 className="lg bold">Your deletion request is active</h1>
+            <h1 className="lg bold">Your deletion request is recorded</h1>
             <p className="sm muted">
-              Target completion within 30 calendar days ({new Date(receipt.due_at).toLocaleDateString('en-LK')}).
-              Public content is hidden immediately and backups age out on schedule with erasure replay.
+              {receipt.message ||
+                `Target completion within 30 calendar days (${new Date(receipt.due_at).toLocaleDateString('en-LK')}).`}
             </p>
             <div className="col gap-3">
               {receipt.steps.map((s) => (
@@ -78,6 +87,9 @@ export function DeleteAccountClient() {
                 </div>
               ))}
             </div>
+            <Link href={`/account/delete/status?receipt=${encodeURIComponent(receipt.receipt_code)}`} className="btn btn-block">
+              Track deletion status
+            </Link>
             <Link href="/" className="btn btn-primary btn-block">Return to Property Book</Link>
           </div>
         ) : (
@@ -95,10 +107,22 @@ export function DeleteAccountClient() {
               <span>• Re-registering later creates a brand-new account.</span>
             </div>
 
-            <label className="col gap-1">
-              <span className="field-label">Registered mobile number (for OTP verification in production)</span>
-              <input className="input" type="tel" placeholder="077 123 4567" value={phone} onChange={(e) => setPhone(e.target.value)} />
-            </label>
+            {user ? (
+              <div className="notice notice-info">
+                <span>Signed in as <strong>{user.display_name}</strong> ({user.phone_e164}). Confirming below executes immediate unpublish and session revocation.</span>
+              </div>
+            ) : (
+              <>
+                <label className="col gap-1">
+                  <span className="field-label">Registered mobile number</span>
+                  <input className="input" type="tel" placeholder="077 123 4567" value={phone} onChange={(e) => setPhone(e.target.value)} required />
+                </label>
+                <label className="col gap-1">
+                  <span className="field-label">6-digit OTP verification code</span>
+                  <input className="input" inputMode="numeric" maxLength={6} placeholder="123456" value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))} required />
+                </label>
+              </>
+            )}
 
             <label className="col gap-1">
               <span className="field-label">Reason (optional)</span>
@@ -115,6 +139,10 @@ export function DeleteAccountClient() {
             <button type="submit" disabled={submitting} className="btn btn-danger-solid btn-block">
               {submitting ? 'Submitting...' : 'Permanently delete my account'}
             </button>
+
+            <Link href="/account/delete/status" className="xs bold" style={{ textAlign: 'center', color: 'var(--c-primary)' }}>
+              Already submitted? Check deletion status
+            </Link>
           </form>
         )}
       </main>

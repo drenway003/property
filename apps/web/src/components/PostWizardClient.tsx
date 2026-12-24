@@ -6,7 +6,7 @@ import { useAppState } from './AppState';
 import { IconCheck, IconClose, IconImage, IconShieldCheck } from './Icons';
 
 export function PostWizardClient() {
-  const { demoUser, showToast } = useAppState();
+  const { user, showToast } = useAppState();
   const [step, setStep] = useState(5); // Starts on Step 5 (matches approved Room Sharing screen 04) or jump to any step 1..8
   const [listingType, setListingType] = useState<'rent' | 'buy' | 'lease' | 'sharing'>('sharing');
   const [sharingType, setSharingType] = useState<'bed_space' | 'private_room' | 'boarding_house'>('bed_space');
@@ -394,9 +394,9 @@ export function PostWizardClient() {
               <span className={`check-box ${attested ? 'on' : ''}`}>{attested && <IconCheck size={12} />}</span>
               I confirm this listing is genuine, accurate, and authorized.
             </label>
-            {!demoUser && (
+            {!user && (
               <div className="notice">
-                <span>Sign in with mobile OTP on <Link href="/auth" className="bold" style={{ textDecoration: 'underline' }}>/auth</Link> to save drafts across devices.</span>
+                <span>Sign in on <Link href="/auth?next=/post" className="bold" style={{ textDecoration: 'underline' }}>/auth</Link> to save drafts across devices.</span>
               </div>
             )}
           </div>

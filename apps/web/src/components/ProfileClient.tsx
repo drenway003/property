@@ -7,7 +7,7 @@ import { BottomNav, TopBar } from './TopBar';
 import { IconShieldCheck } from './Icons';
 
 export function ProfileClient() {
-  const { demoUser, setDemoUser, locale, setLocale, savedIds, showToast } = useAppState();
+  const { user, authLoading, clearSession, locale, setLocale, savedIds, showToast } = useAppState();
 
   return (
     <div className="col" style={{ minHeight: '100vh' }}>
@@ -15,18 +15,34 @@ export function ProfileClient() {
       <main className="pb-narrow page-pad pb-mobile-pad col gap-4">
         <div className="card pad row gap-3">
           <div className="avatar" style={{ width: 56, height: 56, borderRadius: 28, fontSize: 18 }}>
-            {demoUser ? demoUser.name.slice(0, 2).toUpperCase() : 'G'}
+            {user ? user.display_name.slice(0, 2).toUpperCase() : 'G'}
           </div>
           <div className="grow col">
-            <h1 className="md bold">{demoUser ? demoUser.name : 'Guest'}</h1>
+            <h1 className="md bold">{authLoading ? 'Checking session...' : user ? user.display_name : 'Guest'}</h1>
             <span className="xs muted">
-              {demoUser ? `${demoUser.phone} · ${demoUser.verified ? 'Identity verified' : 'Basic account'}` : 'Browsing free without an account'}
+              {user
+                ? `${user.phone_e164}${user.phone_verified ? '' : ' · OTP pending'} · ${
+                    user.verified ? 'Identity verified' : 'Basic account'
+                  }`
+                : 'Browsing free without an account'}
             </span>
+            {user?.staff_role && (
+              <span className="tag tag-promoted" style={{ alignSelf: 'flex-start', marginTop: 4 }}>
+                Staff: {user.staff_role.replace('_', ' ')}
+              </span>
+            )}
           </div>
-          {!demoUser ? (
+          {!user ? (
             <Link href="/auth" className="btn btn-primary btn-sm">Log in</Link>
           ) : (
-            <button type="button" className="btn btn-sm" onClick={() => { setDemoUser(null); showToast('Signed out'); }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={async () => {
+                await clearSession();
+                showToast('Signed out');
+              }}
+            >
               Log out
             </button>
           )}
@@ -51,13 +67,15 @@ export function ProfileClient() {
             type="button"
             className="menu-row go"
             onClick={() => {
-              if (!demoUser) { showToast('Sign in first to enroll a business profile'); return; }
-              setDemoUser({ ...demoUser, business: true });
-              showToast('Business profile draft started (free, same account)');
+              if (!user) {
+                showToast('Sign in first to enroll a business profile');
+                return;
+              }
+              showToast('Business enrollment workflow coming next');
             }}
           >
             <div className="grow">
-              <span>{demoUser?.business ? 'Manage business profile' : 'Become a business'}</span>
+              <span>{user?.business ? 'Manage business profile' : 'Become a business'}</span>
               <span className="sub">Same account, keeps all history and listings</span>
             </div>
           </button>
@@ -66,6 +84,13 @@ export function ProfileClient() {
             <span className="val">{savedIds.length}</span>
           </Link>
         </div>
+
+        <Link href="/settings" className="menu-row go card" style={{ borderRadius: 'var(--radius)' }}>
+          <div className="grow">
+            <span>Settings</span>
+            <span className="sub">Profile, contact choices, notifications, sessions</span>
+          </div>
+        </Link>
 
         <div className="overline">Language</div>
         <div className="card pad row gap-2 wrap">
@@ -86,7 +111,7 @@ export function ProfileClient() {
           </Link>
           <Link href="/admin" className="menu-row go">
             <span>Staff admin console</span>
-            <span className="val">Scoped</span>
+            <span className="val">{user?.staff_role ? user.staff_role.replace('_', ' ') : 'Scoped'}</span>
           </Link>
           <Link href="/account/delete" className="menu-row danger go">
             <span>Delete account</span>

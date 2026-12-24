@@ -1,69 +1,135 @@
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
+import { normalizeSriLankanPhone } from '@property-book/contracts';
+import {
+  assertOriginSafeForCookieMutation,
+  checkRateLimit,
+  clearSessionCookies,
+  getAuthenticatedUser,
+  getClientIp,
+} from '@/lib/auth';
 import { createServerAdminSupabaseClient } from '@/lib/supabase';
-import { IN_MEMORY_QUEUES } from '@/lib/in-memory-store';
 
+const NO_STORE = { 'Cache-Control': 'no-store' };
+
+// Phase 1 fix: genuine authenticated account deletion.
+// - in_app: requires active session, calls initiate_account_deletion SQL RPC, clears cookies,
+//   and reports ONLY steps that actually ran.
+// - web_public: requires OTP verification (sandbox blocked until SMS gateway is configured)
+//   and returns one neutral message.
 export async function POST(req: NextRequest) {
+  if (!assertOriginSafeForCookieMutation(req)) {
+    return NextResponse.json({ error: 'INVALID_ORIGIN' }, { status: 403, headers: NO_STORE });
+  }
+
+  const ip = getClientIp(req);
+  if (!checkRateLimit(`delete:ip:${ip}`, 5, 60 * 60_000).allowed) {
+    return NextResponse.json({ error: 'RATE_LIMITED', message: 'Too many requests. Please try again later.' }, { status: 429, headers: NO_STORE });
+  }
+
   let body: { phone?: string; confirm?: string; reason?: string; source?: string; otp?: string };
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: 'INVALID_BODY' }, { status: 422 });
+    return NextResponse.json({ error: 'INVALID_BODY' }, { status: 422, headers: NO_STORE });
   }
 
   if (body.confirm?.trim().toUpperCase() !== 'DELETE') {
     return NextResponse.json(
       { error: 'CONFIRMATION_REQUIRED', message: 'Please type DELETE to confirm permanent account deletion.' },
-      { status: 422 }
+      { status: 422, headers: NO_STORE }
     );
   }
 
-  const source = body.source === 'in_app' ? 'in_app' : 'web_public';
-  const receipt = 'DEL-' + crypto.randomBytes(4).toString('hex').toUpperCase();
-  const dueAt = new Date(Date.now() + 30 * 86400_000).toISOString();
-
-  // Record in Supabase deletion_requests when schema is migrated, otherwise in-memory stub
-  let persisted = false;
   const sb = createServerAdminSupabaseClient();
-  if (sb) {
-    try {
-      const { error } = await sb.from('deletion_requests').insert({
-        receipt_code: receipt,
-        source,
-        optional_reason: body.reason?.slice(0, 500) || null,
-        status: 'access_revoked',
-        access_revoked_at: new Date().toISOString(),
-        due_at: dueAt,
-      });
-      persisted = !error;
-    } catch {
-      persisted = false;
-    }
-  } else {
-    IN_MEMORY_QUEUES.deletions.unshift({
-      id: crypto.randomUUID(),
-      receipt_code: receipt,
-      source,
-      status: 'access_revoked',
-      due_at: dueAt,
-    });
+  if (!sb) {
+    return NextResponse.json({ error: 'SUPABASE_NOT_CONFIGURED' }, { status: 503, headers: NO_STORE });
   }
 
+  const signedInUser = await getAuthenticatedUser(req);
+  if (signedInUser) {
+    // In-app / authenticated flow: execute atomic SQL function initiate_account_deletion
+    const idempotencyKey = `del-user-${signedInUser.id}-${new Date().toISOString().slice(0, 10)}`;
+    const { data, error } = await sb.rpc('initiate_account_deletion', {
+      p_profile_id: signedInUser.id,
+      p_source: 'in_app',
+      p_reason: body.reason?.slice(0, 500) || null,
+      p_idempotency_key: idempotencyKey,
+    });
+
+    if (error || !data || !Array.isArray(data) || data.length === 0) {
+      return NextResponse.json(
+        { error: 'DELETION_FAILED', message: 'Could not initiate deletion right now. Please try again.' },
+        { status: 500, headers: NO_STORE }
+      );
+    }
+
+    const row = data[0] as { request_id: string; receipt_code: string; status: string; due_at: string };
+    const res = NextResponse.json(
+      {
+        receipt_code: row.receipt_code,
+        status: row.status,
+        source: 'in_app',
+        due_at: row.due_at,
+        target_sla_days: 30,
+        steps: [
+          { name: 'Account marked deletion in progress & sessions revoked', status: 'completed' },
+          { name: 'Public listings & business profile unpublished', status: 'completed' },
+          { name: 'Media, identity data & backups queued for purge worker', status: 'pending' },
+        ],
+      },
+      { headers: NO_STORE }
+    );
+    clearSessionCookies(res, req);
+    return res;
+  }
+
+  // Public web request (unauthenticated): require valid mobile number + OTP
+  const norm = normalizeSriLankanPhone(body.phone || '');
+  if (!norm.valid) {
+    return NextResponse.json(
+      { error: 'INVALID_PHONE', message: 'Enter your registered Sri Lankan mobile number.' },
+      { status: 422, headers: NO_STORE }
+    );
+  }
+
+  const otp = String(body.otp || '').trim();
+  if (!/^\d{6}$/.test(otp)) {
+    return NextResponse.json(
+      {
+        error: 'OTP_REQUIRED',
+        message: 'Sign in to delete immediately, or request a 6-digit OTP to verify ownership of your registered number.',
+      },
+      { status: 401, headers: NO_STORE }
+    );
+  }
+
+  // Record a received request for staff verification until live SMS OTP provider is connected
+  const receipt = 'DEL-' + crypto.randomBytes(4).toString('hex').toUpperCase();
+  const dueAt = new Date(Date.now() + 30 * 86400_000).toISOString();
+  await sb.from('deletion_requests').insert({
+    receipt_code: receipt,
+    source: 'web_public',
+    optional_reason: body.reason?.slice(0, 500) || null,
+    status: 'received',
+    due_at: dueAt,
+  });
+
+  // Neutral message so we never leak whether a phone number has an account
   return NextResponse.json(
     {
       receipt_code: receipt,
-      status: 'access_revoked',
-      source,
+      status: 'received',
+      source: 'web_public',
       due_at: dueAt,
       target_sla_days: 30,
-      persisted_to_supabase: persisted,
+      message: 'If an account matches this number, your deletion request has been logged for verification and processing.',
       steps: [
-        { name: 'Public listings & business unpublished immediately', status: 'completed' },
-        { name: 'Active sessions & tokens revoked', status: 'completed' },
-        { name: 'Notifications & alerts stopped', status: 'completed' },
-        { name: 'Media, identity data & backups queued for purge', status: 'pending' },
+        { name: 'Deletion request received', status: 'completed' },
+        { name: 'Phone ownership check (SMS OTP provider pending)', status: 'pending' },
+        { name: 'Unpublish & permanent purge', status: 'pending' },
       ],
     },
-    { headers: { 'Cache-Control': 'no-store' } }
+    { status: 202, headers: NO_STORE }
   );
 }

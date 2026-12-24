@@ -1,7 +1,8 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { getMessages, type Locale, type Messages } from '@property-book/i18n';
+import type { AuthUser } from '@/lib/auth';
 
 interface AppStateContextValue {
   locale: Locale;
@@ -13,8 +14,11 @@ interface AppStateContextValue {
   toggleLiked: (id: string) => void;
   followedSlugs: string[];
   toggleFollow: (slug: string) => void;
-  demoUser: { name: string; phone: string; verified: boolean; business: boolean } | null;
-  setDemoUser: (u: { name: string; phone: string; verified: boolean; business: boolean } | null) => void;
+  user: AuthUser | null;
+  authLoading: boolean;
+  accessToken: string | null;
+  setSession: (user: AuthUser | null, token?: string | null) => void;
+  clearSession: () => Promise<void>;
   toast: string | null;
   showToast: (msg: string) => void;
 }
@@ -26,9 +30,55 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [savedIds, setSavedIds] = useState<string[]>([]);
   const [likedIds, setLikedIds] = useState<string[]>([]);
   const [followedSlugs, setFollowedSlugs] = useState<string[]>([]);
-  const [demoUser, setDemoUserState] = useState<{ name: string; phone: string; verified: boolean; business: boolean } | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [toast, setToast] = useState<string | null>(null);
 
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => {
+      setToast((curr) => (curr === msg ? null : curr));
+    }, 2600);
+  }, []);
+
+  const setLocale = useCallback((l: Locale) => {
+    setLocaleState(l);
+    try {
+      localStorage.setItem('pb_locale', l);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const setSession = useCallback((nextUser: AuthUser | null, token: string | null = null) => {
+    setUser(nextUser);
+    if (token !== undefined) setAccessToken(token);
+    if (nextUser?.preferred_language && ['en', 'si', 'ta'].includes(nextUser.preferred_language)) {
+      setLocaleState(nextUser.preferred_language);
+      try {
+        localStorage.setItem('pb_locale', nextUser.preferred_language);
+      } catch {
+        // ignore
+      }
+    }
+  }, []);
+
+  const clearSession = useCallback(async () => {
+    try {
+      await fetch('/api/v1/auth/logout', {
+        method: 'POST',
+        headers: { 'X-Requested-With': 'PropertyBook' },
+        credentials: 'same-origin',
+      });
+    } catch {
+      // ignore network error; clear local state anyway
+    }
+    setUser(null);
+    setAccessToken(null);
+  }, []);
+
+  // Load saved local preferences + hydrate real server session
   useEffect(() => {
     try {
       const savedLocale = localStorage.getItem('pb_locale') as Locale | null;
@@ -39,23 +89,36 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       if (l) setLikedIds(JSON.parse(l));
       const f = localStorage.getItem('pb_followed');
       if (f) setFollowedSlugs(JSON.parse(f));
-      const u = localStorage.getItem('pb_demo_user');
-      if (u) setDemoUserState(JSON.parse(u));
     } catch {
       // ignore storage errors
     }
-  }, []);
+
+    let active = true;
+    fetch('/api/v1/auth/me', { credentials: 'same-origin', cache: 'no-store' })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        const data = (await res.json()) as { user?: AuthUser };
+        return data.user || null;
+      })
+      .then((u) => {
+        if (!active) return;
+        if (u) setSession(u, null);
+      })
+      .catch(() => {
+        // guest fallback
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [setSession]);
 
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);
-
-  const setLocale = (l: Locale) => {
-    setLocaleState(l);
-    try {
-      localStorage.setItem('pb_locale', l);
-    } catch {}
-  };
 
   const toggleSaved = (id: string) => {
     setSavedIds((prev) => {
@@ -89,21 +152,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
-  const setDemoUser = (u: { name: string; phone: string; verified: boolean; business: boolean } | null) => {
-    setDemoUserState(u);
-    try {
-      if (u) localStorage.setItem('pb_demo_user', JSON.stringify(u));
-      else localStorage.removeItem('pb_demo_user');
-    } catch {}
-  };
-
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => {
-      setToast((curr) => (curr === msg ? null : curr));
-    }, 2600);
-  };
-
   return (
     <AppStateContext.Provider
       value={{
@@ -116,33 +164,18 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         toggleLiked,
         followedSlugs,
         toggleFollow,
-        demoUser,
-        setDemoUser,
+        user,
+        authLoading,
+        accessToken,
+        setSession,
+        clearSession,
         toast,
         showToast,
       }}
     >
       {children}
       {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          style={{
-            position: 'fixed',
-            bottom: 80,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            background: '#1B1F24',
-            color: '#FFFFFF',
-            padding: '10px 18px',
-            borderRadius: 999,
-            fontSize: 13,
-            fontWeight: 600,
-            zIndex: 80,
-            boxShadow: 'var(--shadow-card)',
-            whiteSpace: 'nowrap',
-          }}
-        >
+        <div role="status" aria-live="polite" className="toast">
           {toast}
         </div>
       )}

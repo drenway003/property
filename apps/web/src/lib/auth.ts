@@ -1,0 +1,337 @@
+// Auth, session, RBAC, rate-limiting & Turnstile helper for Property Book.
+// Keeps secrets strictly server-side. Uses publishable-key client for sign-in,
+// SameSite=Lax cookies on the website, and origin checks on cookie mutations.
+import crypto from 'node:crypto';
+import { NextResponse, type NextRequest } from 'next/server';
+import { normalizeSriLankanPhone, type Locale } from '@property-book/contracts';
+import { createServerAdminSupabaseClient } from './supabase';
+
+export const ACCESS_COOKIE = 'pb_access_token';
+export const REFRESH_COOKIE = 'pb_refresh_token';
+
+export interface AuthUser {
+  id: string;
+  public_slug: string;
+  full_name: string;
+  display_name: string;
+  phone_e164: string;
+  phone_verified: boolean;
+  email: string | null;
+  preferred_language: Locale;
+  advertiser_category: 'owner' | 'agent' | 'developer' | 'company';
+  user_verification_status: string;
+  business_status: string;
+  verified: boolean;
+  business: boolean;
+  staff_role: 'super_admin' | 'central_admin' | 'area_admin' | 'support' | 'finance' | null;
+  staff_mfa_enabled: boolean;
+  assigned_districts: string[];
+  contact_visibility: { call: boolean; whatsapp: boolean };
+  notification_prefs: { transactional: boolean; alerts: boolean; marketing: boolean };
+}
+
+export function phoneToAuthEmail(e164: string): string {
+  const digits = e164.replace(/[^\d]/g, '');
+  return `p_${digits}@auth.propertybook.lk`;
+}
+
+export function isHttpsRequest(req: NextRequest): boolean {
+  const proto = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+  if (proto) return proto === 'https';
+  return req.nextUrl.protocol === 'https:';
+}
+
+// SameSite=Lax for the website (prevents cross-site cookie CSRF).
+export function setSessionCookies(
+  res: NextResponse,
+  req: NextRequest,
+  accessToken: string,
+  refreshToken: string
+): void {
+  const secure = isHttpsRequest(req);
+  const common = {
+    httpOnly: true,
+    path: '/',
+    secure,
+    sameSite: 'lax' as const,
+  };
+  res.cookies.set(ACCESS_COOKIE, accessToken, { ...common, maxAge: 60 * 60 }); // 1 hour
+  res.cookies.set(REFRESH_COOKIE, refreshToken, { ...common, maxAge: 60 * 60 * 24 * 14 }); // 14 days
+}
+
+export function clearSessionCookies(res: NextResponse, req: NextRequest): void {
+  const secure = isHttpsRequest(req);
+  const common = {
+    httpOnly: true,
+    path: '/',
+    secure,
+    sameSite: 'lax' as const,
+    maxAge: 0,
+  };
+  res.cookies.set(ACCESS_COOKIE, '', common);
+  res.cookies.set(REFRESH_COOKIE, '', common);
+}
+
+export function assertOriginSafeForCookieMutation(req: NextRequest): boolean {
+  const authHeader = req.headers.get('authorization');
+  if (authHeader?.toLowerCase().startsWith('bearer ')) return true;
+  if (req.headers.get('x-requested-with')) return true;
+  const origin = req.headers.get('origin');
+  if (!origin) return true;
+  const expectedHost = (req.headers.get('x-forwarded-host') || req.headers.get('host') || '').split(',')[0].trim();
+  if (!expectedHost) return false;
+  try {
+    return new URL(origin).host === expectedHost;
+  } catch {
+    return false;
+  }
+}
+
+export function extractBearerOrCookieToken(req: NextRequest): { token: string | null; viaCookie: boolean } {
+  const authHeader = req.headers.get('authorization');
+  if (authHeader?.toLowerCase().startsWith('bearer ')) {
+    const token = authHeader.slice(7).trim();
+    return { token: token || null, viaCookie: false };
+  }
+  const cookieToken = req.cookies.get(ACCESS_COOKIE)?.value?.trim();
+  return { token: cookieToken || null, viaCookie: Boolean(cookieToken) };
+}
+
+export function isSafeNextPath(raw: string | null | undefined): string {
+  if (!raw) return '/profile';
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) return '/profile';
+  return trimmed;
+}
+
+export function validatePasswordStrength(password: string): string | null {
+  if (typeof password !== 'string' || password.length < 8) {
+    return 'Password must be at least 8 characters long.';
+  }
+  if (password.length > 128) {
+    return 'Password must be 128 characters or fewer.';
+  }
+  return null;
+}
+
+export function buildPublicSlug(name: string): string {
+  const base =
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 32) || 'user';
+  return `${base}-${crypto.randomBytes(3).toString('hex')}`;
+}
+
+export function getClientIp(req: NextRequest): string {
+  return req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || req.headers.get('x-real-ip')?.trim() || 'local';
+}
+
+// Sliding-window in-memory rate limiter for dev/single-node; swap to Redis/Upstash in multi-instance prod.
+const rateMap = new Map<string, { count: number; resetAt: number }>();
+
+export function checkRateLimit(key: string, maxRequests: number, windowMs: number): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const entry = rateMap.get(key);
+  if (!entry || entry.resetAt <= now) {
+    rateMap.set(key, { count: 1, resetAt: now + windowMs });
+    return { allowed: true, retryAfterSec: 0 };
+  }
+  if (entry.count >= maxRequests) {
+    return { allowed: false, retryAfterSec: Math.ceil((entry.resetAt - now) / 1000) };
+  }
+  entry.count += 1;
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+// Cloudflare Turnstile verification (passes in local dev when TURNSTILE_SECRET_KEY is not configured).
+export async function verifyTurnstileToken(token: string | null | undefined, ip: string): Promise<{ ok: boolean; reason?: string }> {
+  const secret = process.env.TURNSTILE_SECRET_KEY?.trim();
+  if (!secret) {
+    return { ok: true, reason: 'TURNSTILE_DEV_BYPASS' };
+  }
+  if (!token) {
+    return { ok: false, reason: 'TURNSTILE_REQUIRED' };
+  }
+  try {
+    const form = new URLSearchParams({ secret, response: token, remoteip: ip });
+    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      body: form,
+    });
+    const data = (await res.json()) as { success?: boolean };
+    return { ok: Boolean(data.success), reason: data.success ? undefined : 'TURNSTILE_FAILED' };
+  } catch {
+    return { ok: false, reason: 'TURNSTILE_UNAVAILABLE' };
+  }
+}
+
+export async function resolveAuthUserFromProfile(
+  sbAdmin: NonNullable<ReturnType<typeof createServerAdminSupabaseClient>>,
+  authUserId: string
+): Promise<AuthUser | null> {
+  const { data: profile, error } = await sbAdmin
+    .from('profiles')
+    .select(
+      'id, public_slug, full_name, display_name, phone_e164, phone_verified_at, email, preferred_language, advertiser_category, account_state, user_verification_status, user_verified_until, business_status, contact_visibility, notification_prefs'
+    )
+    .eq('auth_user_id', authUserId)
+    .maybeSingle();
+
+  if (error || !profile || profile.account_state !== 'active') return null;
+
+  let staffRole: AuthUser['staff_role'] = null;
+  let staffMfaEnabled = false;
+  let assignedDistricts: string[] = [];
+
+  const { data: staff } = await sbAdmin
+    .from('staff_accounts')
+    .select('id, staff_role, mfa_enabled, active, revoked_at')
+    .eq('profile_id', profile.id)
+    .maybeSingle();
+
+  if (staff && staff.active && !staff.revoked_at) {
+    staffRole = staff.staff_role as AuthUser['staff_role'];
+    staffMfaEnabled = Boolean(staff.mfa_enabled);
+    const { data: dists } = await sbAdmin
+      .from('admin_districts')
+      .select('district_id, valid_until')
+      .eq('staff_id', staff.id);
+    assignedDistricts = (dists || [])
+      .filter((d) => !d.valid_until || new Date(d.valid_until).getTime() > Date.now())
+      .map((d) => d.district_id);
+  }
+
+  const verified =
+    profile.user_verification_status === 'verified' &&
+    (!profile.user_verified_until || new Date(profile.user_verified_until).getTime() > Date.now());
+
+  return {
+    id: profile.id,
+    public_slug: profile.public_slug,
+    full_name: profile.full_name,
+    display_name: profile.display_name,
+    phone_e164: profile.phone_e164 || '',
+    phone_verified: Boolean(profile.phone_verified_at),
+    email: profile.email || null,
+    preferred_language: (['en', 'si', 'ta'].includes(profile.preferred_language)
+      ? profile.preferred_language
+      : 'en') as Locale,
+    advertiser_category: profile.advertiser_category as AuthUser['advertiser_category'],
+    user_verification_status: profile.user_verification_status,
+    business_status: profile.business_status,
+    verified,
+    business: profile.business_status === 'approved',
+    staff_role: staffRole,
+    staff_mfa_enabled: staffMfaEnabled,
+    assigned_districts: assignedDistricts,
+    contact_visibility: {
+      call: profile.contact_visibility?.call !== false,
+      whatsapp: profile.contact_visibility?.whatsapp !== false,
+    },
+    notification_prefs: {
+      transactional: true,
+      alerts: profile.notification_prefs?.alerts === true,
+      marketing: profile.notification_prefs?.marketing === true,
+    },
+  };
+}
+
+export async function getAuthenticatedUser(req: NextRequest): Promise<AuthUser | null> {
+  const { token } = extractBearerOrCookieToken(req);
+  if (!token) return null;
+
+  const sbAdmin = createServerAdminSupabaseClient();
+  if (!sbAdmin) return null;
+
+  const { data, error } = await sbAdmin.auth.getUser(token);
+  if (error || !data?.user?.id) return null;
+
+  return resolveAuthUserFromProfile(sbAdmin, data.user.id);
+}
+
+// Phase 1 security guards: requireUser & requireStaff
+export async function requireUser(req: NextRequest): Promise<{ user: AuthUser } | { response: NextResponse }> {
+  const user = await getAuthenticatedUser(req);
+  if (!user) {
+    return {
+      response: NextResponse.json(
+        { error: 'AUTH_REQUIRED', message: 'Please sign in to continue.' },
+        { status: 401, headers: { 'Cache-Control': 'no-store' } }
+      ),
+    };
+  }
+  return { user };
+}
+
+export async function requireStaff(
+  req: NextRequest,
+  allowedRoles?: Array<NonNullable<AuthUser['staff_role']>>
+): Promise<{ user: AuthUser } | { response: NextResponse }> {
+  const auth = await requireUser(req);
+  if ('response' in auth) return auth;
+  const { user } = auth;
+  if (!user.staff_role) {
+    return {
+      response: NextResponse.json(
+        { error: 'FORBIDDEN', message: 'Staff access required.' },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } }
+      ),
+    };
+  }
+  if (allowedRoles && !allowedRoles.includes(user.staff_role)) {
+    return {
+      response: NextResponse.json(
+        { error: 'FORBIDDEN', message: 'Insufficient staff role for this action.' },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } }
+      ),
+    };
+  }
+  // Enforce MFA in production once staff enroll TOTP
+  if (process.env.REQUIRE_STAFF_MFA === 'true' && !user.staff_mfa_enabled) {
+    return {
+      response: NextResponse.json(
+        { error: 'MFA_REQUIRED', message: 'Staff MFA verification is required.' },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } }
+      ),
+    };
+  }
+  return { user };
+}
+
+// Record active device session in user_sessions (hash token only — never store raw token!)
+export async function recordUserSession(params: {
+  profileId: string;
+  refreshToken: string;
+  req: NextRequest;
+}): Promise<void> {
+  const sb = createServerAdminSupabaseClient();
+  if (!sb) return;
+  const tokenHash = crypto.createHash('sha256').update(params.refreshToken).digest('hex');
+  const ua = (params.req.headers.get('user-agent') || 'Browser').slice(0, 80);
+  const expiresAt = new Date(Date.now() + 14 * 86400_000).toISOString();
+  await sb
+    .from('user_sessions')
+    .insert({
+      profile_id: params.profileId,
+      token_hash: tokenHash,
+      device_label: ua,
+      platform: 'web',
+      expires_at: expiresAt,
+    })
+    .then(() => undefined, () => undefined);
+}
+
+// Parse a login identifier: Sri Lankan mobile number (mapped to internal email) OR real email (for staff)
+export function resolveLoginIdentifierToEmail(identifier: string): { email: string; phoneE164: string | null } | null {
+  const raw = (identifier || '').trim();
+  if (!raw) return null;
+  if (raw.includes('@')) {
+    const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw);
+    return validEmail ? { email: raw.toLowerCase(), phoneE164: null } : null;
+  }
+  const norm = normalizeSriLankanPhone(raw);
+  if (!norm.valid) return null;
+  return { email: phoneToAuthEmail(norm.e164), phoneE164: norm.e164 };
+}

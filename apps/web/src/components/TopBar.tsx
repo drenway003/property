@@ -7,7 +7,7 @@ import { useAppState } from './AppState';
 import { IconBell, IconBookmark, IconExplore, IconHome, IconPlus, IconSearch, IconUser } from './Icons';
 
 export function TopBar({ showDesktopSearch = true }: { showDesktopSearch?: boolean }) {
-  const { t, locale, setLocale, demoUser } = useAppState();
+  const { t, locale, setLocale, user } = useAppState();
   const pathname = usePathname();
 
   return (
@@ -56,11 +56,11 @@ export function TopBar({ showDesktopSearch = true }: { showDesktopSearch?: boole
         <IconBookmark size={18} />
         {t.navSaved}
       </Link>
-      <Link href="/profile#notifications" className="icon-btn" aria-label="Notifications">
+      <Link href="/settings#notifications" className="icon-btn" aria-label="Notifications">
         <IconBell size={22} />
       </Link>
-      <Link href={demoUser ? '/profile' : '/auth'} className="btn pb-desktop-only" style={{ height: 40, minHeight: 40 }}>
-        {demoUser ? demoUser.name.split(' ')[0] : t.logIn}
+      <Link href={user ? '/profile' : '/auth'} className="btn pb-desktop-only" style={{ height: 40, minHeight: 40 }}>
+        {user ? user.display_name.split(' ')[0] : t.logIn}
       </Link>
       <Link href="/profile" className="icon-btn pb-mobile-inline-flex" aria-label={t.navProfile}>
         <IconUser size={22} />
