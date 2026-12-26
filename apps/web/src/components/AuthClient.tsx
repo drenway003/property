@@ -10,7 +10,14 @@ export function AuthClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextRaw = searchParams.get('next');
-  const nextPath = nextRaw && nextRaw.startsWith('/') && !nextRaw.startsWith('//') ? nextRaw : '/profile';
+  const blockedStaffPrefixes = ['/admin', '/super-admin', '/central-admin', '/area-admin', '/support', '/finance', '/staff'];
+  const nextPath =
+    nextRaw &&
+    nextRaw.startsWith('/') &&
+    !nextRaw.startsWith('//') &&
+    !blockedStaffPrefixes.some((p) => nextRaw === p || nextRaw.startsWith(`${p}/`))
+      ? nextRaw
+      : '/profile';
 
   const { locale, setLocale, setSession, showToast } = useAppState();
   const [mode, setMode] = useState<'login' | 'signup'>(searchParams.get('mode') === 'signup' ? 'signup' : 'login');
@@ -203,7 +210,7 @@ export function AuthClient() {
               className={`chip ${loginMethod === 'password' ? 'on' : ''}`}
               onClick={() => { setLoginMethod('password'); resetFeedback(); }}
             >
-              Password / Staff email
+              Mobile &amp; password
             </button>
           </div>
         )}
@@ -262,10 +269,11 @@ export function AuthClient() {
         ) : mode === 'login' && loginMethod === 'password' ? (
           <form className="card pad col gap-4" onSubmit={handlePasswordLogin}>
             <label className="col gap-1">
-              <span className="field-label">Mobile number or staff email</span>
+              <span className="field-label">Sri Lankan mobile number</span>
               <input
                 className="input"
-                placeholder="077 123 4567 or admin@example.com"
+                type="tel"
+                placeholder="077 123 4567"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 required

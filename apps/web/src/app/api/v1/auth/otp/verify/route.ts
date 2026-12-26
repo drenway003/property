@@ -5,6 +5,7 @@ import {
   assertOriginSafeForCookieMutation,
   buildPublicSlug,
   getAuthenticatedUser,
+  isStaffProfileId,
   phoneToAuthEmail,
   recordUserSession,
   resolveAuthUserFromProfile,
@@ -100,6 +101,13 @@ export async function POST(req: NextRequest) {
       .select('id, auth_user_id')
       .eq('phone_e164', norm.e164)
       .maybeSingle();
+
+    if (existing && (await isStaffProfileId(sbAdmin, existing.id))) {
+      return NextResponse.json(
+        { error: 'ACCOUNT_UNAVAILABLE', message: 'This number cannot be registered through customer signup.' },
+        { status: 403, headers: NO_STORE }
+      );
+    }
 
     let authUserId = existing?.auth_user_id || null;
 
@@ -198,6 +206,14 @@ export async function POST(req: NextRequest) {
     .maybeSingle();
 
   if (!profile || !profile.auth_user_id || profile.account_state !== 'active') {
+    return NextResponse.json(
+      { error: 'ACCOUNT_NOT_FOUND', message: 'No active account found for this number. Create an account to continue.' },
+      { status: 404, headers: NO_STORE }
+    );
+  }
+
+  // Strictly block staff/admin accounts from authenticating through customer OTP.
+  if (await isStaffProfileId(sbAdmin, profile.id)) {
     return NextResponse.json(
       { error: 'ACCOUNT_NOT_FOUND', message: 'No active account found for this number. Create an account to continue.' },
       { status: 404, headers: NO_STORE }

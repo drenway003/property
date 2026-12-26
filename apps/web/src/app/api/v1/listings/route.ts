@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { fetchListings } from '@/lib/repository';
 import { createServerAdminSupabaseClient } from '@/lib/supabase';
+import { assertOriginSafeForCookieMutation, getAuthenticatedUser } from '@/lib/auth';
 import { IN_MEMORY_QUEUES } from '@/lib/in-memory-store';
 
 export async function GET(req: NextRequest) {
@@ -72,6 +73,18 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ item }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
   }
 
+  if (!assertOriginSafeForCookieMutation(req)) {
+    return NextResponse.json({ error: 'INVALID_ORIGIN' }, { status: 403 });
+  }
+
+  const sessionUser = await getAuthenticatedUser(req);
+  if (!sessionUser) {
+    return NextResponse.json(
+      { error: 'AUTH_REQUIRED', message: 'Please log in before submitting a listing.' },
+      { status: 401 }
+    );
+  }
+
   let body: Record<string, unknown>;
   try {
     body = await req.json();
@@ -90,18 +103,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'VALIDATION_ERROR', message: 'Title and valid price are required.' }, { status: 422 });
   }
 
-  // Resolve owner profile by phone or fallback to first active profile only when no auth session exists yet
-  let ownerProfileId: string | null = null;
-  if (typeof body.owner_phone_e164 === 'string' && body.owner_phone_e164) {
-    const { data: p } = await sb.from('profiles').select('id').eq('phone_e164', body.owner_phone_e164).maybeSingle();
-    if (p?.id) ownerProfileId = p.id;
-  }
-  if (!ownerProfileId) {
-    return NextResponse.json(
-      { error: 'AUTH_REQUIRED', message: 'Please sign in with a registered profile before submitting to the database.' },
-      { status: 401 }
-    );
-  }
+  const ownerProfileId = sessionUser.id;
 
   const slugBase = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
   const slug = `${slugBase}-${crypto.randomBytes(3).toString('hex')}`;

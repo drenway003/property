@@ -28,7 +28,7 @@ function getInitials(name: string) {
 }
 
 export function ListingDetailClient({ listing }: { listing: PublicListing }) {
-  const { t, savedIds, toggleSaved, followedSlugs, toggleFollow, showToast } = useAppState();
+  const { user, t, savedIds, toggleSaved, followedSlugs, toggleFollow, showToast } = useAppState();
   const [contactChannel, setContactChannel] = useState<'call' | 'whatsapp' | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
@@ -36,6 +36,7 @@ export function ListingDetailClient({ listing }: { listing: PublicListing }) {
 
   const isSaved = savedIds.includes(listing.id);
   const isFollowed = followedSlugs.includes(listing.advertiser_slug);
+  const isOwner = Boolean(user && user.public_slug === listing.advertiser_slug);
   const photoCount = listing.attributes?.photo_count ?? 4;
   const priceSuffix =
     listing.price_period === 'month'
@@ -222,7 +223,12 @@ export function ListingDetailClient({ listing }: { listing: PublicListing }) {
             </span>
           </div>
 
-          <div className="row gap-2">
+          <div className="row gap-2 wrap">
+            {isOwner && (
+              <Link href={`/my-listings?edit=${encodeURIComponent(listing.id)}`} className="btn btn-sm btn-primary grow">
+                Edit my listing
+              </Link>
+            )}
             <Link href={`/listings/${listing.slug}/qr`} className="btn btn-sm grow">
               Print To Let QR board
             </Link>

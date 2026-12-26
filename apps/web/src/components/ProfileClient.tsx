@@ -26,11 +26,6 @@ export function ProfileClient() {
                   }`
                 : 'Browsing free without an account'}
             </span>
-            {user?.staff_role && (
-              <span className="tag tag-promoted" style={{ alignSelf: 'flex-start', marginTop: 4 }}>
-                Staff: {user.staff_role.replace('_', ' ')}
-              </span>
-            )}
           </div>
           {!user ? (
             <Link href="/auth" className="btn btn-primary btn-sm">Log in</Link>
@@ -54,6 +49,12 @@ export function ProfileClient() {
             <div className="grow">
               <span>Post a property</span>
               <span className="sub">8-step wizard with room sharing</span>
+            </div>
+          </Link>
+          <Link href="/my-listings" className="menu-row go">
+            <div className="grow">
+              <span>My listings</span>
+              <span className="sub">Edit details, pause, mark sold/rented, or remove</span>
             </div>
           </Link>
           <Link href="/post" className="menu-row go">
@@ -108,10 +109,6 @@ export function ProfileClient() {
           </Link>
           <Link href="/privacy" className="menu-row go">
             <span>Privacy notice &amp; data retention</span>
-          </Link>
-          <Link href="/admin" className="menu-row go">
-            <span>Staff admin console</span>
-            <span className="val">{user?.staff_role ? user.staff_role.replace('_', ' ') : 'Scoped'}</span>
           </Link>
           <Link href="/account/delete" className="menu-row danger go">
             <span>Delete account</span>

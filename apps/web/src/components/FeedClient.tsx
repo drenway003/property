@@ -407,9 +407,6 @@ export function FeedClient({
             <Link href="/privacy" className="sm muted">
               Privacy &amp; data retention
             </Link>
-            <Link href="/admin" className="sm muted">
-              Staff operations console
-            </Link>
           </div>
         </aside>
       </div>

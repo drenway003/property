@@ -226,6 +226,15 @@ export async function fetchAdvertiserProfile(
 
     let upheldScamReports = 0;
     if (profileRow?.id) {
+      const { data: staffRow } = await sb
+        .from('staff_accounts')
+        .select('id')
+        .eq('profile_id', profileRow.id)
+        .maybeSingle();
+      if (staffRow?.id) {
+        return { profile: null, listings: [], dbError: null };
+      }
+
       const { count } = await sb
         .from('reports')
         .select('id', { count: 'exact', head: true })

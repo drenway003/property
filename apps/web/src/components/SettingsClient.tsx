@@ -103,7 +103,11 @@ export function SettingsClient() {
     try {
       const res = await fetch('/api/v1/account/preferences', {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'PropertyBook' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'PropertyBook',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
         credentials: 'same-origin',
         body: JSON.stringify(patch),
       });
@@ -147,7 +151,11 @@ export function SettingsClient() {
     try {
       const res = await fetch('/api/v1/account/preferences', {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'PropertyBook' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'PropertyBook',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
         credentials: 'same-origin',
         body: JSON.stringify({ display_name: name.trim(), email: email.trim() }),
       });
@@ -177,7 +185,10 @@ export function SettingsClient() {
     try {
       await fetch('/api/v1/auth/logout-all', {
         method: 'POST',
-        headers: { 'X-Requested-With': 'PropertyBook' },
+        headers: {
+          'X-Requested-With': 'PropertyBook',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
         credentials: 'same-origin',
       });
     } catch {
@@ -274,6 +285,12 @@ export function SettingsClient() {
                   <span className="sub">Same account, keeps your listings and history</span>
                 </div>
                 <span className="val">{businessLabel(user.business_status)}</span>
+              </Link>
+              <Link href="/my-listings" className="menu-row go">
+                <div className="grow">
+                  <span>My listings</span>
+                  <span className="sub">Edit, pause, mark sold/rented, or remove your posts</span>
+                </div>
               </Link>
               <Link href="/saved" className="menu-row go">
                 <span className="grow">Saved properties</span>
@@ -377,12 +394,6 @@ export function SettingsClient() {
               <span className="sub">What we keep, for how long, and your rights</span>
             </div>
           </Link>
-          {user?.staff_role && (
-            <Link href="/admin" className="menu-row go">
-              <span>Staff admin console</span>
-              <span className="val">{user.staff_role.replace('_', ' ')}</span>
-            </Link>
-          )}
         </div>
 
         {user && (
@@ -454,7 +465,11 @@ export function SettingsClient() {
               try {
                 const res = await fetch('/api/v1/account/password', {
                   method: 'PATCH',
-                  headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'PropertyBook' },
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'X-Requested-With': 'PropertyBook',
+                    ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+                  },
                   credentials: 'same-origin',
                   body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
                 });

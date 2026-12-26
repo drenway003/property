@@ -6,7 +6,7 @@ import { useAppState } from './AppState';
 import { IconCheck, IconClose, IconImage, IconShieldCheck } from './Icons';
 
 export function PostWizardClient() {
-  const { user, showToast } = useAppState();
+  const { user, accessToken, showToast } = useAppState();
   const [step, setStep] = useState(5); // Starts on Step 5 (matches approved Room Sharing screen 04) or jump to any step 1..8
   const [listingType, setListingType] = useState<'rent' | 'buy' | 'lease' | 'sharing'>('sharing');
   const [sharingType, setSharingType] = useState<'bed_space' | 'private_room' | 'boarding_house'>('bed_space');
@@ -27,6 +27,8 @@ export function PostWizardClient() {
   const [nicInput, setNicInput] = useState('');
   const [dobInput, setDobInput] = useState('');
   const [nicResult, setNicResult] = useState<{ valid: boolean; masked?: string; errors?: string[]; note?: string } | null>(null);
+  const [description, setDescription] = useState('Safe shared room in a quiet family house, 5 minutes walk to the bus route. Study desk, cupboard and separate meter.');
+  const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [attested, setAttested] = useState(false);
 
@@ -64,7 +66,7 @@ export function PostWizardClient() {
             </div>
             <div className="row gap-2" style={{ width: '100%' }}>
               <Link href="/" className="btn btn-primary grow">Back to home</Link>
-              <Link href="/profile" className="btn grow">My listings</Link>
+              <Link href="/my-listings" className="btn grow">My listings</Link>
             </div>
           </div>
         </main>
@@ -166,7 +168,8 @@ export function PostWizardClient() {
             <h1 className="section-title">Description &amp; ownership claim</h1>
             <textarea
               className="textarea"
-              defaultValue="Safe shared room in a quiet family house, 5 minutes walk to the bus route. Study desk, cupboard and separate meter."
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
             />
             <label className="col gap-1">
               <span className="field-label">Deed type (if applicable)</span>
@@ -415,14 +418,61 @@ export function PostWizardClient() {
           <button
             type="button"
             className="btn btn-primary grow"
+            disabled={submitting}
             style={{ flex: 2 }}
-            onClick={() => {
-              if (step < 8) setStep(step + 1);
-              else if (!attested) showToast('Please confirm accuracy attestation first');
-              else setSubmitted(true);
+            onClick={async () => {
+              if (step < 8) {
+                setStep(step + 1);
+                return;
+              }
+              if (!attested) {
+                showToast('Please confirm accuracy attestation first');
+                return;
+              }
+              if (!user) {
+                showToast('Please log in first to submit your listing');
+                return;
+              }
+              setSubmitting(true);
+              try {
+                const res = await fetch('/api/v1/listings', {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'X-Requested-With': 'PropertyBook',
+                    ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+                  },
+                  credentials: 'same-origin',
+                  body: JSON.stringify({
+                    title,
+                    description,
+                    listing_type: listingType,
+                    category_id: listingType === 'sharing' ? sharingType : 'house',
+                    district_id: district,
+                    public_location_label: area,
+                    price_rupees: rentPerPerson,
+                    deposit_text: deposit,
+                    sharing_subtype: listingType === 'sharing' ? sharingType : undefined,
+                    beds_total: listingType === 'sharing' ? bedsTotal : undefined,
+                    beds_available: listingType === 'sharing' ? bedsAvail : undefined,
+                    attributes: { min_stay: minStay, suitability, included, lives_in_house: livesInHouse, visitors, smoking, gate_time: gateTime },
+                    submit: true,
+                  }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                  showToast(data.message || 'Could not submit listing');
+                  return;
+                }
+                setSubmitted(true);
+              } catch {
+                showToast('Network error. Please try again.');
+              } finally {
+                setSubmitting(false);
+              }
             }}
           >
-            {step === 5 ? 'Next: photos' : step < 8 ? 'Continue' : 'Submit for approval'}
+            {submitting ? 'Submitting...' : step === 5 ? 'Next: photos' : step < 8 ? 'Continue' : 'Submit for approval'}
           </button>
         </div>
       </div>

@@ -68,7 +68,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     try {
       await fetch('/api/v1/auth/logout', {
         method: 'POST',
-        headers: { 'X-Requested-With': 'PropertyBook' },
+        headers: {
+          'X-Requested-With': 'PropertyBook',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
         credentials: 'same-origin',
       });
     } catch {
@@ -76,7 +79,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
     setUser(null);
     setAccessToken(null);
-  }, []);
+  }, [accessToken]);
 
   // Load saved local preferences + hydrate real server session
   useEffect(() => {
@@ -98,11 +101,22 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       .then(async (res) => {
         if (!res.ok) return null;
         const data = (await res.json()) as { user?: AuthUser };
-        return data.user || null;
+        if (data.user) return { user: data.user, token: null as string | null };
+        // Cookie expired or missing — try rotating the refresh cookie once.
+        const refRes = await fetch('/api/v1/auth/refresh', {
+          method: 'POST',
+          headers: { 'X-Requested-With': 'PropertyBook' },
+          credentials: 'same-origin',
+        });
+        if (!refRes.ok) return null;
+        const refData = (await refRes.json()) as { user?: AuthUser; access_token?: string };
+        return refData.user ? { user: refData.user, token: refData.access_token || null } : null;
       })
-      .then((u) => {
+      .then((sess) => {
         if (!active) return;
-        if (u) setSession(u, null);
+        if (sess?.user) {
+          setSession(sess.user, sess.token ?? undefined);
+        }
       })
       .catch(() => {
         // guest fallback

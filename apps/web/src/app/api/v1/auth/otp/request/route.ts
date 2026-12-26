@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { normalizeSriLankanPhone } from '@property-book/contracts';
-import { checkRateLimit, getClientIp, verifyTurnstileToken } from '@/lib/auth';
+import { checkRateLimit, getClientIp, isStaffPhone, verifyTurnstileToken } from '@/lib/auth';
 import { isSandboxSmsMode, issueOtp, type OtpPurpose } from '@/lib/otp';
+import { createServerAdminSupabaseClient } from '@/lib/supabase';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 const VALID_PURPOSES = new Set<OtpPurpose>(['login', 'signup', 'delete_account', 'verify_phone']);
@@ -46,6 +47,23 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       { error: 'RATE_LIMITED', message: 'Too many codes requested for this number. Try again later.' },
       { status: 429, headers: NO_STORE }
+    );
+  }
+
+  // Never issue or expose OTP codes for staff/admin phone numbers on the customer portal.
+  const sbAdmin = createServerAdminSupabaseClient();
+  if (sbAdmin && (await isStaffPhone(sbAdmin, norm.e164))) {
+    return NextResponse.json(
+      {
+        ok: true,
+        message: 'If this number can receive SMS, a 6-digit verification code has been generated.',
+        phone_masked: norm.masked,
+        purpose,
+        expires_in_seconds: 300,
+        resend_after_seconds: 60,
+        provider_mode: isSandboxSmsMode() ? 'sandbox' : 'live',
+      },
+      { headers: NO_STORE }
     );
   }
 

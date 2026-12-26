@@ -8,6 +8,96 @@ import { createServerAdminSupabaseClient } from './supabase';
 
 export const ACCESS_COOKIE = 'pb_access_token';
 export const REFRESH_COOKIE = 'pb_refresh_token';
+// Legacy constants kept only for cleanup; each staff portal now uses its own isolated cookies.
+export const STAFF_ACCESS_COOKIE = 'pb_staff_access_token';
+export const STAFF_REFRESH_COOKIE = 'pb_staff_refresh_token';
+
+export type StaffRole = 'super_admin' | 'central_admin' | 'area_admin' | 'support' | 'finance';
+export type StaffPortal = StaffRole;
+
+export const ALL_STAFF_PORTALS: StaffPortal[] = ['super_admin', 'central_admin', 'area_admin', 'support', 'finance'];
+
+export const PORTAL_COOKIES: Record<StaffPortal, { access: string; refresh: string }> = {
+  super_admin: { access: 'pb_sa_access', refresh: 'pb_sa_refresh' },
+  central_admin: { access: 'pb_ca_access', refresh: 'pb_ca_refresh' },
+  area_admin: { access: 'pb_aa_access', refresh: 'pb_aa_refresh' },
+  support: { access: 'pb_sup_access', refresh: 'pb_sup_refresh' },
+  finance: { access: 'pb_fin_access', refresh: 'pb_fin_refresh' },
+};
+
+export function isValidStaffPortal(raw: string | null | undefined): raw is StaffPortal {
+  return typeof raw === 'string' && ALL_STAFF_PORTALS.includes(raw as StaffPortal);
+}
+
+export function getRequestedPortal(req: NextRequest): StaffPortal | null {
+  const fromHeader = req.headers.get('x-pb-portal')?.trim();
+  if (isValidStaffPortal(fromHeader)) return fromHeader;
+  const fromQuery = req.nextUrl.searchParams.get('portal')?.trim();
+  if (isValidStaffPortal(fromQuery)) return fromQuery;
+  return null;
+}
+
+export const ALL_STAFF_PERMISSIONS = [
+  { id: 'listings.review', label: 'Review listings' },
+  { id: 'verification.user', label: 'User verification (blue)' },
+  { id: 'verification.property', label: 'Property verification (green)' },
+  { id: 'business.review', label: 'Business enrollment review' },
+  { id: 'reports.manage', label: 'Abuse reports & safety' },
+] as const;
+
+export function getPortalForStaffRole(role: StaffRole): StaffPortal {
+  return role;
+}
+
+export function getPortalHomePath(role: StaffRole): string {
+  switch (role) {
+    case 'super_admin':
+      return '/super-admin';
+    case 'central_admin':
+      return '/central-admin';
+    case 'area_admin':
+      return '/area-admin';
+    case 'support':
+      return '/support';
+    case 'finance':
+      return '/finance';
+  }
+}
+
+export function getPortalLoginPath(portal: StaffPortal): string {
+  return `${getPortalHomePath(portal)}/login`;
+}
+
+export function doesRoleMatchPortal(role: StaffRole, portal: StaffPortal): boolean {
+  return role === portal;
+}
+
+// Role hierarchy:
+// - super_admin creates & controls central_admin, area_admin, support, finance
+// - central_admin creates & controls area_admin, support, finance (never super_admin or central_admin)
+export function getManageableStaffRoles(actorRole: StaffRole | null | undefined): StaffRole[] {
+  if (actorRole === 'super_admin') return ['central_admin', 'area_admin', 'support', 'finance'];
+  if (actorRole === 'central_admin') return ['area_admin', 'support', 'finance'];
+  return [];
+}
+
+export function canManageStaffRole(actorRole: StaffRole | null | undefined, targetRole: StaffRole): boolean {
+  return getManageableStaffRoles(actorRole).includes(targetRole);
+}
+
+export function getDefaultPermissionsForRole(role: StaffRole): string[] {
+  switch (role) {
+    case 'super_admin':
+      return ['*'];
+    case 'central_admin':
+    case 'area_admin':
+      return ['listings.review', 'verification.user', 'verification.property', 'business.review', 'reports.manage'];
+    case 'support':
+      return ['reports.manage'];
+    case 'finance':
+      return [];
+  }
+}
 
 export interface AuthUser {
   id: string;
@@ -74,6 +164,39 @@ export function clearSessionCookies(res: NextResponse, req: NextRequest): void {
   res.cookies.set(REFRESH_COOKIE, '', common);
 }
 
+export function setStaffSessionCookies(
+  res: NextResponse,
+  req: NextRequest,
+  accessToken: string,
+  refreshToken: string,
+  portal: StaffPortal
+): void {
+  const secure = isHttpsRequest(req);
+  const common = {
+    httpOnly: true,
+    path: '/',
+    secure,
+    sameSite: 'lax' as const,
+  };
+  const pair = PORTAL_COOKIES[portal];
+  res.cookies.set(pair.access, accessToken, { ...common, maxAge: 60 * 60 }); // 1 hour
+  res.cookies.set(pair.refresh, refreshToken, { ...common, maxAge: 60 * 60 * 24 * 7 }); // 7 days
+}
+
+export function clearStaffSessionCookies(res: NextResponse, req: NextRequest, portal: StaffPortal): void {
+  const secure = isHttpsRequest(req);
+  const common = {
+    httpOnly: true,
+    path: '/',
+    secure,
+    sameSite: 'lax' as const,
+    maxAge: 0,
+  };
+  const pair = PORTAL_COOKIES[portal];
+  res.cookies.set(pair.access, '', common);
+  res.cookies.set(pair.refresh, '', common);
+}
+
 export function assertOriginSafeForCookieMutation(req: NextRequest): boolean {
   const authHeader = req.headers.get('authorization');
   if (authHeader?.toLowerCase().startsWith('bearer ')) return true;
@@ -96,6 +219,24 @@ export function extractBearerOrCookieToken(req: NextRequest): { token: string | 
     return { token: token || null, viaCookie: false };
   }
   const cookieToken = req.cookies.get(ACCESS_COOKIE)?.value?.trim();
+  return { token: cookieToken || null, viaCookie: Boolean(cookieToken) };
+}
+
+export function extractStaffToken(
+  req: NextRequest,
+  portal?: StaffPortal | null
+): { token: string | null; viaCookie: boolean } {
+  const authHeader = req.headers.get('authorization');
+  if (authHeader?.toLowerCase().startsWith('bearer ')) {
+    const token = authHeader.slice(7).trim();
+    return { token: token || null, viaCookie: false };
+  }
+  const targetPortal = portal ?? getRequestedPortal(req);
+  if (!targetPortal) {
+    // Strictly refuse cookie fallback across portals.
+    return { token: null, viaCookie: false };
+  }
+  const cookieToken = req.cookies.get(PORTAL_COOKIES[targetPortal].access)?.value?.trim();
   return { token: cookieToken || null, viaCookie: Boolean(cookieToken) };
 }
 
@@ -248,6 +389,7 @@ export async function resolveAuthUserFromProfile(
   };
 }
 
+// Customer-side session check ONLY. Never returns staff accounts on the customer portal.
 export async function getAuthenticatedUser(req: NextRequest): Promise<AuthUser | null> {
   const { token } = extractBearerOrCookieToken(req);
   if (!token) return null;
@@ -258,10 +400,57 @@ export async function getAuthenticatedUser(req: NextRequest): Promise<AuthUser |
   const { data, error } = await sbAdmin.auth.getUser(token);
   if (error || !data?.user?.id) return null;
 
-  return resolveAuthUserFromProfile(sbAdmin, data.user.id);
+  const user = await resolveAuthUserFromProfile(sbAdmin, data.user.id);
+  if (!user || user.staff_role) return null;
+  return user;
 }
 
-// Phase 1 security guards: requireUser & requireStaff
+// Staff-side session check ONLY, strictly scoped to a single portal's isolated cookie.
+// Never accepts customer cookies or another portal's cookie.
+export async function getAuthenticatedStaff(req: NextRequest, portal?: StaffPortal | null): Promise<AuthUser | null> {
+  const targetPortal = portal ?? getRequestedPortal(req);
+  const { token, viaCookie } = extractStaffToken(req, targetPortal);
+  if (!token) return null;
+
+  const sbAdmin = createServerAdminSupabaseClient();
+  if (!sbAdmin) return null;
+
+  const { data, error } = await sbAdmin.auth.getUser(token);
+  if (error || !data?.user?.id) return null;
+
+  const user = await resolveAuthUserFromProfile(sbAdmin, data.user.id);
+  if (!user || !user.staff_role) return null;
+  if (targetPortal && user.staff_role !== targetPortal) return null;
+  if (viaCookie && !targetPortal) return null;
+  return user;
+}
+
+export async function isStaffProfileId(
+  sbAdmin: NonNullable<ReturnType<typeof createServerAdminSupabaseClient>>,
+  profileId: string
+): Promise<boolean> {
+  const { data } = await sbAdmin
+    .from('staff_accounts')
+    .select('id')
+    .eq('profile_id', profileId)
+    .maybeSingle();
+  return Boolean(data?.id);
+}
+
+export async function isStaffPhone(
+  sbAdmin: NonNullable<ReturnType<typeof createServerAdminSupabaseClient>>,
+  phoneE164: string
+): Promise<boolean> {
+  const { data: profile } = await sbAdmin
+    .from('profiles')
+    .select('id')
+    .eq('phone_e164', phoneE164)
+    .maybeSingle();
+  if (!profile?.id) return false;
+  return isStaffProfileId(sbAdmin, profile.id);
+}
+
+// Phase 1 security guards: requireUser (customer) & requireStaff (isolated staff session)
 export async function requireUser(req: NextRequest): Promise<{ user: AuthUser } | { response: NextResponse }> {
   const user = await getAuthenticatedUser(req);
   if (!user) {
@@ -285,15 +474,31 @@ export function hasStaffPermission(user: AuthUser, permission: string): boolean 
 export async function requireStaff(
   req: NextRequest,
   allowedRoles?: Array<NonNullable<AuthUser['staff_role']>>,
-  requiredPermission?: string
+  requiredPermission?: string,
+  explicitPortal?: StaffPortal | null
 ): Promise<{ user: AuthUser } | { response: NextResponse }> {
-  const auth = await requireUser(req);
-  if ('response' in auth) return auth;
-  const { user } = auth;
+  const portal = explicitPortal ?? getRequestedPortal(req);
+  const user = await getAuthenticatedStaff(req, portal);
+  if (!user) {
+    return {
+      response: NextResponse.json(
+        { error: 'STAFF_AUTH_REQUIRED', message: 'Please sign in through your assigned portal.' },
+        { status: 401, headers: { 'Cache-Control': 'no-store' } }
+      ),
+    };
+  }
   if (!user.staff_role) {
     return {
       response: NextResponse.json(
         { error: 'FORBIDDEN', message: 'Staff access required.' },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } }
+      ),
+    };
+  }
+  if (portal && user.staff_role !== portal) {
+    return {
+      response: NextResponse.json(
+        { error: 'PORTAL_MISMATCH', message: 'This session does not match the requested portal.' },
         { status: 403, headers: { 'Cache-Control': 'no-store' } }
       ),
     };

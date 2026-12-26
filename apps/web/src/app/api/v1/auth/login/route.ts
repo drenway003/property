@@ -66,12 +66,35 @@ export async function POST(req: NextRequest) {
   });
 
   if (error || !data.session || !data.user) {
+    const err = error as { message?: string; status?: number } | null;
+    const msg = String(err?.message || '');
+    const status = Number(err?.status || 0);
+    if (/invalid api key|apikey|jwt/i.test(msg) || status >= 500) {
+      return NextResponse.json(
+        {
+          error: 'AUTH_SERVICE_ERROR',
+          message: /invalid api key|apikey|jwt/i.test(msg)
+            ? 'Authentication service key is invalid. Check SUPABASE_PUBLISHABLE_KEY.'
+            : 'Authentication service is temporarily unavailable. Please try again.',
+        },
+        { status: 503, headers: NO_STORE }
+      );
+    }
     return NextResponse.json({ error: 'INVALID_CREDENTIALS', message: 'Invalid phone/email or password.' }, { status: 401, headers: NO_STORE });
   }
 
   const user = await resolveAuthUserFromProfile(sbAdmin, data.user.id);
   if (!user) {
     return NextResponse.json({ error: 'ACCOUNT_UNAVAILABLE', message: 'This account cannot sign in right now.' }, { status: 403, headers: NO_STORE });
+  }
+
+  // Strictly separate customer portal from staff/admin portals.
+  if (user.staff_role) {
+    await sbAdmin.auth.admin.signOut(data.session.access_token, 'local').catch(() => undefined);
+    return NextResponse.json(
+      { error: 'INVALID_CREDENTIALS', message: 'Invalid phone/email or password.' },
+      { status: 401, headers: NO_STORE }
+    );
   }
 
   await recordUserSession({ profileId: user.id, refreshToken: data.session.refresh_token, req });

@@ -1,0 +1,730 @@
+-- WARNING: This schema is for context only and is not meant to be run.
+-- Table order and constraints may not be valid for execution.
+
+CREATE TABLE public.spatial_ref_sys (
+  srid integer NOT NULL CHECK (srid > 0 AND srid <= 998999),
+  auth_name character varying,
+  auth_srid integer,
+  srtext character varying,
+  proj4text character varying,
+  CONSTRAINT spatial_ref_sys_pkey PRIMARY KEY (srid)
+);
+CREATE TABLE public.platform_settings (
+  id integer NOT NULL DEFAULT 1 CHECK (id = 1),
+  platform_mode text NOT NULL DEFAULT 'FREE'::text CHECK (platform_mode = ANY (ARRAY['FREE'::text, 'PAID'::text])),
+  config_version integer NOT NULL DEFAULT 1,
+  free_personal_quota integer NOT NULL DEFAULT 3 CHECK (free_personal_quota >= 1),
+  free_business_quota integer NOT NULL DEFAULT 10 CHECK (free_business_quota >= 1),
+  listing_expiry_days integer NOT NULL DEFAULT 45 CHECK (listing_expiry_days >= 7),
+  identity_renewal_months integer NOT NULL DEFAULT 12 CHECK (identity_renewal_months >= 1),
+  max_promoted_ratio numeric NOT NULL DEFAULT 0.166 CHECK (max_promoted_ratio >= 0::numeric AND max_promoted_ratio <= 0.25),
+  updated_by uuid,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT platform_settings_pkey PRIMARY KEY (id)
+);
+CREATE TABLE public.feature_flags (
+  key text NOT NULL,
+  enabled boolean NOT NULL DEFAULT false,
+  is_commercial boolean NOT NULL DEFAULT false,
+  version integer NOT NULL DEFAULT 1,
+  description text,
+  updated_by uuid,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT feature_flags_pkey PRIMARY KEY (key)
+);
+CREATE TABLE public.districts (
+  id text NOT NULL,
+  name_en text NOT NULL,
+  name_si text NOT NULL,
+  name_ta text NOT NULL,
+  province text NOT NULL,
+  center_lat double precision NOT NULL,
+  center_lng double precision NOT NULL,
+  enabled boolean NOT NULL DEFAULT false,
+  launch_order integer NOT NULL DEFAULT 99,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT districts_pkey PRIMARY KEY (id)
+);
+CREATE TABLE public.cities (
+  id text NOT NULL,
+  district_id text NOT NULL,
+  name_en text NOT NULL,
+  name_si text NOT NULL,
+  name_ta text NOT NULL,
+  aliases ARRAY NOT NULL DEFAULT '{}'::text[],
+  lat double precision NOT NULL,
+  lng double precision NOT NULL,
+  enabled boolean NOT NULL DEFAULT true,
+  CONSTRAINT cities_pkey PRIMARY KEY (id),
+  CONSTRAINT cities_district_id_fkey FOREIGN KEY (district_id) REFERENCES public.districts(id)
+);
+CREATE TABLE public.areas (
+  id text NOT NULL,
+  city_id text NOT NULL,
+  district_id text NOT NULL,
+  name_en text NOT NULL,
+  name_si text NOT NULL,
+  name_ta text NOT NULL,
+  aliases ARRAY NOT NULL DEFAULT '{}'::text[],
+  enabled boolean NOT NULL DEFAULT true,
+  CONSTRAINT areas_pkey PRIMARY KEY (id),
+  CONSTRAINT areas_city_id_fkey FOREIGN KEY (city_id) REFERENCES public.cities(id),
+  CONSTRAINT areas_district_id_fkey FOREIGN KEY (district_id) REFERENCES public.districts(id)
+);
+CREATE TABLE public.categories (
+  id text NOT NULL,
+  slug text NOT NULL UNIQUE,
+  listing_types ARRAY NOT NULL,
+  name_en text NOT NULL,
+  name_si text NOT NULL,
+  name_ta text NOT NULL,
+  sort_order integer NOT NULL DEFAULT 0,
+  enabled boolean NOT NULL DEFAULT true,
+  CONSTRAINT categories_pkey PRIMARY KEY (id)
+);
+CREATE TABLE public.facilities (
+  id text NOT NULL,
+  name_en text NOT NULL,
+  name_si text NOT NULL,
+  name_ta text NOT NULL,
+  scope text NOT NULL DEFAULT 'general'::text CHECK (scope = ANY (ARRAY['general'::text, 'sharing'::text])),
+  enabled boolean NOT NULL DEFAULT true,
+  CONSTRAINT facilities_pkey PRIMARY KEY (id)
+);
+CREATE TABLE public.deed_types (
+  id text NOT NULL,
+  name_en text NOT NULL,
+  name_si text NOT NULL,
+  name_ta text NOT NULL,
+  enabled boolean NOT NULL DEFAULT true,
+  CONSTRAINT deed_types_pkey PRIMARY KEY (id)
+);
+CREATE TABLE public.profiles (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  public_slug text NOT NULL DEFAULT ('adv-'::text || encode(gen_random_bytes(6), 'hex'::text)) UNIQUE,
+  auth_user_id uuid UNIQUE,
+  full_name text NOT NULL,
+  display_name text NOT NULL,
+  phone_e164 text UNIQUE,
+  phone_verified_at timestamp with time zone,
+  email text,
+  email_verified_at timestamp with time zone,
+  preferred_language text NOT NULL DEFAULT 'en'::text CHECK (preferred_language = ANY (ARRAY['en'::text, 'si'::text, 'ta'::text])),
+  advertiser_category text NOT NULL DEFAULT 'owner'::text CHECK (advertiser_category = ANY (ARRAY['owner'::text, 'agent'::text, 'developer'::text, 'company'::text])),
+  account_state text NOT NULL DEFAULT 'active'::text CHECK (account_state = ANY (ARRAY['active'::text, 'restricted'::text, 'suspended'::text, 'deletion_requested'::text, 'deletion_in_progress'::text, 'deleted'::text])),
+  user_verification_status text NOT NULL DEFAULT 'not_requested'::text CHECK (user_verification_status = ANY (ARRAY['not_requested'::text, 'pending'::text, 'under_review'::text, 'info_required'::text, 'verified'::text, 'rejected'::text, 'revoked'::text, 'expired'::text])),
+  user_verified_until timestamp with time zone,
+  business_status text NOT NULL DEFAULT 'none'::text CHECK (business_status = ANY (ARRAY['none'::text, 'draft'::text, 'submitted'::text, 'under_review'::text, 'info_required'::text, 'approved'::text, 'rejected'::text, 'suspended'::text, 'closed'::text])),
+  contact_visibility jsonb NOT NULL DEFAULT '{"call": true, "whatsapp": true}'::jsonb,
+  notification_prefs jsonb NOT NULL DEFAULT '{"alerts": false, "marketing": false, "transactional": true}'::jsonb,
+  last_confirmed_at timestamp with time zone,
+  joined_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  deleted_at timestamp with time zone,
+  CONSTRAINT profiles_pkey PRIMARY KEY (id)
+);
+CREATE TABLE public.user_sessions (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  profile_id uuid NOT NULL,
+  token_hash text NOT NULL UNIQUE,
+  device_label text,
+  platform text NOT NULL DEFAULT 'web'::text CHECK (platform = ANY (ARRAY['web'::text, 'android'::text, 'ios'::text])),
+  mfa_verified_at timestamp with time zone,
+  last_active_at timestamp with time zone NOT NULL DEFAULT now(),
+  expires_at timestamp with time zone NOT NULL,
+  revoked_at timestamp with time zone,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT user_sessions_pkey PRIMARY KEY (id),
+  CONSTRAINT user_sessions_profile_id_fkey FOREIGN KEY (profile_id) REFERENCES public.profiles(id)
+);
+CREATE TABLE public.staff_accounts (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  profile_id uuid NOT NULL UNIQUE,
+  staff_role text NOT NULL CHECK (staff_role = ANY (ARRAY['super_admin'::text, 'central_admin'::text, 'area_admin'::text, 'support'::text, 'finance'::text])),
+  mfa_enabled boolean NOT NULL DEFAULT false,
+  active boolean NOT NULL DEFAULT true,
+  granted_by uuid,
+  granted_at timestamp with time zone NOT NULL DEFAULT now(),
+  revoked_at timestamp with time zone,
+  CONSTRAINT staff_accounts_pkey PRIMARY KEY (id),
+  CONSTRAINT staff_accounts_profile_id_fkey FOREIGN KEY (profile_id) REFERENCES public.profiles(id),
+  CONSTRAINT staff_accounts_granted_by_fkey FOREIGN KEY (granted_by) REFERENCES public.staff_accounts(id)
+);
+CREATE TABLE public.admin_permissions (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  staff_id uuid NOT NULL,
+  permission text NOT NULL,
+  valid_until timestamp with time zone,
+  granted_by uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT admin_permissions_pkey PRIMARY KEY (id),
+  CONSTRAINT admin_permissions_staff_id_fkey FOREIGN KEY (staff_id) REFERENCES public.staff_accounts(id),
+  CONSTRAINT admin_permissions_granted_by_fkey FOREIGN KEY (granted_by) REFERENCES public.staff_accounts(id)
+);
+CREATE TABLE public.admin_districts (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  staff_id uuid NOT NULL,
+  district_id text NOT NULL,
+  valid_until timestamp with time zone,
+  assigned_by uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT admin_districts_pkey PRIMARY KEY (id),
+  CONSTRAINT admin_districts_staff_id_fkey FOREIGN KEY (staff_id) REFERENCES public.staff_accounts(id),
+  CONSTRAINT admin_districts_district_id_fkey FOREIGN KEY (district_id) REFERENCES public.districts(id),
+  CONSTRAINT admin_districts_assigned_by_fkey FOREIGN KEY (assigned_by) REFERENCES public.staff_accounts(id)
+);
+CREATE TABLE public.consent_records (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  profile_id uuid NOT NULL,
+  consent_type text NOT NULL CHECK (consent_type = ANY (ARRAY['terms'::text, 'privacy'::text, 'marketing'::text, 'alerts'::text, 'qr_public_phone'::text])),
+  policy_version text NOT NULL,
+  granted boolean NOT NULL,
+  recorded_at timestamp with time zone NOT NULL DEFAULT now(),
+  source text NOT NULL DEFAULT 'web'::text,
+  CONSTRAINT consent_records_pkey PRIMARY KEY (id),
+  CONSTRAINT consent_records_profile_id_fkey FOREIGN KEY (profile_id) REFERENCES public.profiles(id)
+);
+CREATE TABLE public.audit_logs (
+  id bigint GENERATED ALWAYS AS IDENTITY NOT NULL,
+  actor_profile_id uuid,
+  actor_staff_id uuid,
+  action text NOT NULL,
+  object_type text NOT NULL,
+  object_id text,
+  district_id text,
+  reason text,
+  old_values jsonb,
+  new_values jsonb,
+  request_id text,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT audit_logs_pkey PRIMARY KEY (id)
+);
+CREATE TABLE public.outbox_jobs (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  job_type text NOT NULL,
+  idempotency_key text NOT NULL UNIQUE,
+  payload jsonb NOT NULL DEFAULT '{}'::jsonb,
+  status text NOT NULL DEFAULT 'pending'::text CHECK (status = ANY (ARRAY['pending'::text, 'processing'::text, 'completed'::text, 'failed'::text, 'dead_letter'::text])),
+  attempts integer NOT NULL DEFAULT 0,
+  max_attempts integer NOT NULL DEFAULT 5,
+  last_error text,
+  run_after timestamp with time zone NOT NULL DEFAULT now(),
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT outbox_jobs_pkey PRIMARY KEY (id)
+);
+CREATE TABLE public.listings (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  public_code text NOT NULL DEFAULT ('PB-'::text || upper(substr(encode(gen_random_bytes(4), 'hex'::text), 1, 6))) UNIQUE,
+  slug text NOT NULL UNIQUE,
+  owner_profile_id uuid NOT NULL,
+  business_profile_id uuid,
+  listing_type text NOT NULL CHECK (listing_type = ANY (ARRAY['rent'::text, 'buy'::text, 'lease'::text, 'sharing'::text])),
+  category_id text NOT NULL,
+  district_id text NOT NULL,
+  city_id text,
+  area_id text,
+  status text NOT NULL DEFAULT 'draft'::text CHECK (status = ANY (ARRAY['draft'::text, 'pending_review'::text, 'active'::text, 'rejected'::text, 'paused'::text, 'sold_rented'::text, 'expired'::text, 'removed'::text, 'suspended'::text])),
+  published_revision_id uuid,
+  title text NOT NULL,
+  description text NOT NULL DEFAULT ''::text,
+  price_minor bigint NOT NULL CHECK (price_minor >= 0),
+  currency text NOT NULL DEFAULT 'LKR'::text,
+  price_period text NOT NULL DEFAULT 'month'::text CHECK (price_period = ANY (ARRAY['total'::text, 'month'::text, 'person_month'::text, 'perch'::text, 'year'::text, 'lease_total'::text])),
+  negotiable boolean NOT NULL DEFAULT false,
+  deposit_text text,
+  bedrooms integer CHECK (bedrooms IS NULL OR bedrooms >= 0),
+  bathrooms integer CHECK (bathrooms IS NULL OR bathrooms >= 0),
+  parking_spots integer CHECK (parking_spots IS NULL OR parking_spots >= 0),
+  land_perches numeric CHECK (land_perches IS NULL OR land_perches >= 0::numeric),
+  floor_area_sqft integer CHECK (floor_area_sqft IS NULL OR floor_area_sqft >= 0),
+  furnishing text CHECK (furnishing IS NULL OR (furnishing = ANY (ARRAY['unfurnished'::text, 'semi_furnished'::text, 'furnished'::text]))),
+  deed_type_id text,
+  attributes jsonb NOT NULL DEFAULT '{}'::jsonb,
+  public_location_label text NOT NULL,
+  public_geo USER-DEFINED,
+  private_address text,
+  private_geo USER-DEFINED,
+  allow_call boolean NOT NULL DEFAULT true,
+  allow_whatsapp boolean NOT NULL DEFAULT true,
+  qr_public_phone_opt_in boolean NOT NULL DEFAULT false,
+  property_verified boolean NOT NULL DEFAULT false,
+  property_verified_revision_id uuid,
+  property_verified_at timestamp with time zone,
+  sharing_subtype text CHECK (sharing_subtype IS NULL OR (sharing_subtype = ANY (ARRAY['bed_space'::text, 'private_room'::text, 'boarding_house'::text]))),
+  beds_total integer CHECK (beds_total IS NULL OR beds_total >= 1),
+  beds_available integer CHECK (beds_available IS NULL OR beds_available >= 0),
+  is_promoted boolean NOT NULL DEFAULT false,
+  confirmed_at timestamp with time zone NOT NULL DEFAULT now(),
+  published_at timestamp with time zone,
+  expires_at timestamp with time zone,
+  rejection_reason text,
+  is_synthetic_fixture boolean NOT NULL DEFAULT false,
+  version integer NOT NULL DEFAULT 1,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT listings_pkey PRIMARY KEY (id),
+  CONSTRAINT listings_deed_type_id_fkey FOREIGN KEY (deed_type_id) REFERENCES public.deed_types(id),
+  CONSTRAINT listings_owner_profile_id_fkey FOREIGN KEY (owner_profile_id) REFERENCES public.profiles(id),
+  CONSTRAINT listings_category_id_fkey FOREIGN KEY (category_id) REFERENCES public.categories(id),
+  CONSTRAINT listings_district_id_fkey FOREIGN KEY (district_id) REFERENCES public.districts(id),
+  CONSTRAINT listings_city_id_fkey FOREIGN KEY (city_id) REFERENCES public.cities(id),
+  CONSTRAINT listings_area_id_fkey FOREIGN KEY (area_id) REFERENCES public.areas(id)
+);
+CREATE TABLE public.listing_revisions (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  listing_id uuid NOT NULL,
+  revision_number integer NOT NULL,
+  snapshot jsonb NOT NULL,
+  is_material boolean NOT NULL DEFAULT true,
+  review_status text NOT NULL DEFAULT 'pending'::text CHECK (review_status = ANY (ARRAY['draft'::text, 'pending'::text, 'approved'::text, 'rejected'::text, 'superseded'::text])),
+  submitted_by uuid NOT NULL,
+  reviewed_by_staff uuid,
+  review_note text,
+  submitted_at timestamp with time zone,
+  reviewed_at timestamp with time zone,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT listing_revisions_pkey PRIMARY KEY (id),
+  CONSTRAINT listing_revisions_listing_id_fkey FOREIGN KEY (listing_id) REFERENCES public.listings(id),
+  CONSTRAINT listing_revisions_submitted_by_fkey FOREIGN KEY (submitted_by) REFERENCES public.profiles(id)
+);
+CREATE TABLE public.rooms (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  listing_id uuid NOT NULL,
+  label text NOT NULL,
+  room_type text NOT NULL CHECK (room_type = ANY (ARRAY['bed_space'::text, 'private_room'::text, 'dorm'::text])),
+  beds_total integer NOT NULL CHECK (beds_total >= 1),
+  beds_available integer NOT NULL,
+  monthly_rent_minor bigint NOT NULL CHECK (monthly_rent_minor >= 0),
+  attributes jsonb NOT NULL DEFAULT '{}'::jsonb,
+  version integer NOT NULL DEFAULT 1,
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT rooms_pkey PRIMARY KEY (id),
+  CONSTRAINT rooms_listing_id_fkey FOREIGN KEY (listing_id) REFERENCES public.listings(id)
+);
+CREATE TABLE public.listing_media (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  listing_id uuid NOT NULL,
+  revision_id uuid,
+  bucket text NOT NULL DEFAULT 'uploads-temp'::text CHECK (bucket = ANY (ARRAY['uploads-temp'::text, 'photos-public'::text])),
+  object_key text NOT NULL,
+  variant_keys jsonb NOT NULL DEFAULT '{}'::jsonb,
+  perceptual_hash text,
+  mime_type text NOT NULL,
+  size_bytes bigint NOT NULL CHECK (size_bytes > 0 AND size_bytes <= 10485760),
+  width integer,
+  height integer,
+  is_cover boolean NOT NULL DEFAULT false,
+  sort_order integer NOT NULL DEFAULT 0,
+  label text,
+  exif_stripped boolean NOT NULL DEFAULT false,
+  moderation_status text NOT NULL DEFAULT 'pending'::text CHECK (moderation_status = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text, 'purged'::text])),
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT listing_media_pkey PRIMARY KEY (id),
+  CONSTRAINT listing_media_listing_id_fkey FOREIGN KEY (listing_id) REFERENCES public.listings(id),
+  CONSTRAINT listing_media_revision_id_fkey FOREIGN KEY (revision_id) REFERENCES public.listing_revisions(id)
+);
+CREATE TABLE public.saves (
+  profile_id uuid NOT NULL,
+  listing_id uuid NOT NULL,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT saves_pkey PRIMARY KEY (profile_id, listing_id),
+  CONSTRAINT saves_profile_id_fkey FOREIGN KEY (profile_id) REFERENCES public.profiles(id),
+  CONSTRAINT saves_listing_id_fkey FOREIGN KEY (listing_id) REFERENCES public.listings(id)
+);
+CREATE TABLE public.likes (
+  profile_id uuid NOT NULL,
+  listing_id uuid NOT NULL,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT likes_pkey PRIMARY KEY (profile_id, listing_id),
+  CONSTRAINT likes_profile_id_fkey FOREIGN KEY (profile_id) REFERENCES public.profiles(id),
+  CONSTRAINT likes_listing_id_fkey FOREIGN KEY (listing_id) REFERENCES public.listings(id)
+);
+CREATE TABLE public.follows (
+  follower_profile_id uuid NOT NULL,
+  advertiser_profile_id uuid NOT NULL,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT follows_pkey PRIMARY KEY (follower_profile_id, advertiser_profile_id),
+  CONSTRAINT follows_follower_profile_id_fkey FOREIGN KEY (follower_profile_id) REFERENCES public.profiles(id),
+  CONSTRAINT follows_advertiser_profile_id_fkey FOREIGN KEY (advertiser_profile_id) REFERENCES public.profiles(id)
+);
+CREATE TABLE public.saved_searches (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  profile_id uuid NOT NULL,
+  name text NOT NULL,
+  filters jsonb NOT NULL,
+  alerts_enabled boolean NOT NULL DEFAULT true,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT saved_searches_pkey PRIMARY KEY (id),
+  CONSTRAINT saved_searches_profile_id_fkey FOREIGN KEY (profile_id) REFERENCES public.profiles(id)
+);
+CREATE TABLE public.alerts (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  profile_id uuid NOT NULL,
+  kind text NOT NULL,
+  title text NOT NULL,
+  body text NOT NULL,
+  link_path text,
+  read_at timestamp with time zone,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT alerts_pkey PRIMARY KEY (id),
+  CONSTRAINT alerts_profile_id_fkey FOREIGN KEY (profile_id) REFERENCES public.profiles(id)
+);
+CREATE TABLE public.contact_events (
+  id bigint GENERATED ALWAYS AS IDENTITY NOT NULL,
+  listing_id uuid NOT NULL,
+  channel text NOT NULL CHECK (channel = ANY (ARRAY['call'::text, 'whatsapp'::text, 'share'::text])),
+  actor_hash text,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT contact_events_pkey PRIMARY KEY (id),
+  CONSTRAINT contact_events_listing_id_fkey FOREIGN KEY (listing_id) REFERENCES public.listings(id)
+);
+CREATE TABLE public.listing_daily_metrics (
+  listing_id uuid NOT NULL,
+  metric_date date NOT NULL,
+  views integer NOT NULL DEFAULT 0,
+  saves integer NOT NULL DEFAULT 0,
+  call_taps integer NOT NULL DEFAULT 0,
+  whatsapp_taps integer NOT NULL DEFAULT 0,
+  shares integer NOT NULL DEFAULT 0,
+  CONSTRAINT listing_daily_metrics_pkey PRIMARY KEY (listing_id, metric_date),
+  CONSTRAINT listing_daily_metrics_listing_id_fkey FOREIGN KEY (listing_id) REFERENCES public.listings(id)
+);
+CREATE TABLE public.user_identities (
+  profile_id uuid NOT NULL,
+  legal_full_name text NOT NULL,
+  nic_hmac_fingerprint text NOT NULL UNIQUE,
+  nic_format text NOT NULL CHECK (nic_format = ANY (ARRAY['old_9_plus_suffix'::text, 'new_12_digit'::text])),
+  nic_masked text NOT NULL,
+  dob date NOT NULL,
+  provenance text NOT NULL DEFAULT 'user_submitted'::text,
+  valid_until timestamp with time zone,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT user_identities_pkey PRIMARY KEY (profile_id),
+  CONSTRAINT user_identities_profile_id_fkey FOREIGN KEY (profile_id) REFERENCES public.profiles(id)
+);
+CREATE TABLE public.business_profiles (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  owner_profile_id uuid NOT NULL UNIQUE,
+  business_type text NOT NULL CHECK (business_type = ANY (ARRAY['individual'::text, 'registered_company'::text])),
+  trading_name text NOT NULL,
+  legal_name text,
+  registration_no_normalized text UNIQUE,
+  business_phone_e164 text,
+  business_email text,
+  district_id text,
+  status text NOT NULL DEFAULT 'draft'::text CHECK (status = ANY (ARRAY['draft'::text, 'submitted'::text, 'under_review'::text, 'info_required'::text, 'approved'::text, 'rejected'::text, 'suspended'::text, 'closed'::text])),
+  representative_verified boolean NOT NULL DEFAULT false,
+  approved_at timestamp with time zone,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT business_profiles_pkey PRIMARY KEY (id),
+  CONSTRAINT business_profiles_owner_profile_id_fkey FOREIGN KEY (owner_profile_id) REFERENCES public.profiles(id),
+  CONSTRAINT business_profiles_district_id_fkey FOREIGN KEY (district_id) REFERENCES public.districts(id)
+);
+CREATE TABLE public.private_documents (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  owner_profile_id uuid NOT NULL,
+  purpose text NOT NULL CHECK (purpose = ANY (ARRAY['user_verification'::text, 'property_verification'::text, 'business_verification'::text, 'support_evidence'::text])),
+  bucket text NOT NULL DEFAULT 'docs-private'::text CHECK (bucket = 'docs-private'::text),
+  object_key text NOT NULL,
+  mime_type text NOT NULL,
+  size_bytes bigint NOT NULL CHECK (size_bytes > 0),
+  retain_until timestamp with time zone,
+  purged_at timestamp with time zone,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT private_documents_pkey PRIMARY KEY (id),
+  CONSTRAINT private_documents_owner_profile_id_fkey FOREIGN KEY (owner_profile_id) REFERENCES public.profiles(id)
+);
+CREATE TABLE public.user_verifications (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  profile_id uuid NOT NULL,
+  assigned_district_id text,
+  assigned_staff_id uuid,
+  claimed_until timestamp with time zone,
+  status text NOT NULL DEFAULT 'pending'::text CHECK (status = ANY (ARRAY['pending'::text, 'under_review'::text, 'info_required'::text, 'verified'::text, 'rejected'::text, 'revoked'::text, 'expired'::text])),
+  external_method text CHECK (external_method IS NULL OR (external_method = ANY (ARRAY['phone_call'::text, 'whatsapp_call'::text, 'external_video'::text, 'in_person'::text]))),
+  external_verified_at timestamp with time zone,
+  checklist jsonb NOT NULL DEFAULT '{}'::jsonb,
+  minimal_note text,
+  decision_reason text,
+  expires_at timestamp with time zone,
+  decided_by_staff uuid,
+  decided_at timestamp with time zone,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT user_verifications_pkey PRIMARY KEY (id),
+  CONSTRAINT user_verifications_profile_id_fkey FOREIGN KEY (profile_id) REFERENCES public.profiles(id),
+  CONSTRAINT user_verifications_assigned_district_id_fkey FOREIGN KEY (assigned_district_id) REFERENCES public.districts(id),
+  CONSTRAINT user_verifications_assigned_staff_id_fkey FOREIGN KEY (assigned_staff_id) REFERENCES public.staff_accounts(id),
+  CONSTRAINT user_verifications_decided_by_staff_fkey FOREIGN KEY (decided_by_staff) REFERENCES public.staff_accounts(id)
+);
+CREATE TABLE public.property_verifications (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  listing_id uuid NOT NULL,
+  revision_id uuid,
+  requester_profile_id uuid NOT NULL,
+  district_id text NOT NULL,
+  assigned_staff_id uuid,
+  claimed_until timestamp with time zone,
+  status text NOT NULL DEFAULT 'pending'::text CHECK (status = ANY (ARRAY['pending'::text, 'under_review'::text, 'info_required'::text, 'verified'::text, 'rejected'::text, 'revoked'::text, 'expired'::text])),
+  evidence_types ARRAY NOT NULL DEFAULT '{}'::text[],
+  checklist jsonb NOT NULL DEFAULT '{}'::jsonb,
+  minimal_note text,
+  decision_reason text,
+  decided_by_staff uuid,
+  decided_at timestamp with time zone,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT property_verifications_pkey PRIMARY KEY (id),
+  CONSTRAINT property_verifications_listing_id_fkey FOREIGN KEY (listing_id) REFERENCES public.listings(id),
+  CONSTRAINT property_verifications_revision_id_fkey FOREIGN KEY (revision_id) REFERENCES public.listing_revisions(id),
+  CONSTRAINT property_verifications_requester_profile_id_fkey FOREIGN KEY (requester_profile_id) REFERENCES public.profiles(id),
+  CONSTRAINT property_verifications_district_id_fkey FOREIGN KEY (district_id) REFERENCES public.districts(id),
+  CONSTRAINT property_verifications_assigned_staff_id_fkey FOREIGN KEY (assigned_staff_id) REFERENCES public.staff_accounts(id),
+  CONSTRAINT property_verifications_decided_by_staff_fkey FOREIGN KEY (decided_by_staff) REFERENCES public.staff_accounts(id)
+);
+CREATE TABLE public.business_verifications (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  business_profile_id uuid NOT NULL,
+  assigned_staff_id uuid,
+  status text NOT NULL DEFAULT 'pending'::text CHECK (status = ANY (ARRAY['pending'::text, 'under_review'::text, 'info_required'::text, 'approved'::text, 'rejected'::text, 'revoked'::text])),
+  checklist jsonb NOT NULL DEFAULT '{}'::jsonb,
+  decision_reason text,
+  decided_by_staff uuid,
+  decided_at timestamp with time zone,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT business_verifications_pkey PRIMARY KEY (id),
+  CONSTRAINT business_verifications_business_profile_id_fkey FOREIGN KEY (business_profile_id) REFERENCES public.business_profiles(id),
+  CONSTRAINT business_verifications_assigned_staff_id_fkey FOREIGN KEY (assigned_staff_id) REFERENCES public.staff_accounts(id),
+  CONSTRAINT business_verifications_decided_by_staff_fkey FOREIGN KEY (decided_by_staff) REFERENCES public.staff_accounts(id)
+);
+CREATE TABLE public.reports (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  target_type text NOT NULL CHECK (target_type = ANY (ARRAY['listing'::text, 'advertiser'::text])),
+  target_id uuid NOT NULL,
+  district_id text,
+  reporter_profile_id uuid,
+  reporter_hash text,
+  reason text NOT NULL CHECK (reason = ANY (ARRAY['scam'::text, 'wrong_price'::text, 'duplicate'::text, 'sold_rented'::text, 'abusive'::text, 'unsafe'::text, 'other'::text])),
+  details text,
+  credible boolean NOT NULL DEFAULT true,
+  status text NOT NULL DEFAULT 'open'::text CHECK (status = ANY (ARRAY['open'::text, 'reviewing'::text, 'upheld'::text, 'dismissed'::text])),
+  reviewed_by_staff uuid,
+  resolution_note text,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  resolved_at timestamp with time zone,
+  CONSTRAINT reports_pkey PRIMARY KEY (id),
+  CONSTRAINT reports_district_id_fkey FOREIGN KEY (district_id) REFERENCES public.districts(id),
+  CONSTRAINT reports_reporter_profile_id_fkey FOREIGN KEY (reporter_profile_id) REFERENCES public.profiles(id),
+  CONSTRAINT reports_reviewed_by_staff_fkey FOREIGN KEY (reviewed_by_staff) REFERENCES public.staff_accounts(id)
+);
+CREATE TABLE public.appeals (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  profile_id uuid NOT NULL,
+  object_type text NOT NULL,
+  object_id uuid NOT NULL,
+  original_staff_id uuid,
+  assigned_staff_id uuid,
+  reason text NOT NULL,
+  status text NOT NULL DEFAULT 'open'::text CHECK (status = ANY (ARRAY['open'::text, 'reviewing'::text, 'upheld'::text, 'rejected'::text])),
+  decision_note text,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  resolved_at timestamp with time zone,
+  CONSTRAINT appeals_pkey PRIMARY KEY (id),
+  CONSTRAINT appeals_profile_id_fkey FOREIGN KEY (profile_id) REFERENCES public.profiles(id),
+  CONSTRAINT appeals_original_staff_id_fkey FOREIGN KEY (original_staff_id) REFERENCES public.staff_accounts(id),
+  CONSTRAINT appeals_assigned_staff_id_fkey FOREIGN KEY (assigned_staff_id) REFERENCES public.staff_accounts(id)
+);
+CREATE TABLE public.support_tickets (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  profile_id uuid,
+  category text NOT NULL,
+  subject text NOT NULL,
+  body text NOT NULL,
+  status text NOT NULL DEFAULT 'open'::text CHECK (status = ANY (ARRAY['open'::text, 'in_progress'::text, 'waiting_user'::text, 'resolved'::text, 'closed'::text])),
+  assigned_staff_id uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT support_tickets_pkey PRIMARY KEY (id),
+  CONSTRAINT support_tickets_profile_id_fkey FOREIGN KEY (profile_id) REFERENCES public.profiles(id),
+  CONSTRAINT support_tickets_assigned_staff_id_fkey FOREIGN KEY (assigned_staff_id) REFERENCES public.staff_accounts(id)
+);
+CREATE TABLE public.deletion_requests (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  receipt_code text NOT NULL DEFAULT ('DEL-'::text || upper(substr(encode(gen_random_bytes(5), 'hex'::text), 1, 8))) UNIQUE,
+  profile_id uuid,
+  source text NOT NULL CHECK (source = ANY (ARRAY['in_app'::text, 'web_public'::text, 'admin_assisted'::text])),
+  optional_reason text,
+  status text NOT NULL DEFAULT 'received'::text CHECK (status = ANY (ARRAY['received'::text, 'verified'::text, 'access_revoked'::text, 'purging'::text, 'completed'::text, 'exception_review'::text])),
+  idempotency_key text UNIQUE,
+  due_at timestamp with time zone NOT NULL DEFAULT (now() + '30 days'::interval),
+  access_revoked_at timestamp with time zone,
+  completed_at timestamp with time zone,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT deletion_requests_pkey PRIMARY KEY (id)
+);
+CREATE TABLE public.deletion_tasks (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  deletion_request_id uuid NOT NULL,
+  task_name text NOT NULL,
+  status text NOT NULL DEFAULT 'pending'::text CHECK (status = ANY (ARRAY['pending'::text, 'running'::text, 'completed'::text, 'failed'::text, 'skipped'::text])),
+  attempts integer NOT NULL DEFAULT 0,
+  last_error text,
+  completed_at timestamp with time zone,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT deletion_tasks_pkey PRIMARY KEY (id),
+  CONSTRAINT deletion_tasks_deletion_request_id_fkey FOREIGN KEY (deletion_request_id) REFERENCES public.deletion_requests(id)
+);
+CREATE TABLE public.retention_exceptions (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  deletion_request_id uuid NOT NULL,
+  category text NOT NULL CHECK (category = ANY (ARRAY['invoice_statutory'::text, 'legal_hold'::text, 'fraud_prevention_marker'::text])),
+  legal_basis text NOT NULL,
+  owner_role text NOT NULL,
+  retain_until timestamp with time zone NOT NULL,
+  storage_ref text,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT retention_exceptions_pkey PRIMARY KEY (id),
+  CONSTRAINT retention_exceptions_deletion_request_id_fkey FOREIGN KEY (deletion_request_id) REFERENCES public.deletion_requests(id)
+);
+CREATE TABLE public.membership_plans (
+  id text NOT NULL,
+  audience text NOT NULL CHECK (audience = ANY (ARRAY['personal'::text, 'business'::text])),
+  display_order integer NOT NULL DEFAULT 0,
+  is_active boolean NOT NULL DEFAULT false,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT membership_plans_pkey PRIMARY KEY (id)
+);
+CREATE TABLE public.plan_versions (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  plan_id text NOT NULL,
+  version_number integer NOT NULL,
+  status text NOT NULL DEFAULT 'draft'::text CHECK (status = ANY (ARRAY['draft'::text, 'published'::text, 'archived'::text])),
+  name_en text NOT NULL,
+  name_si text NOT NULL,
+  name_ta text NOT NULL,
+  description_en text,
+  description_si text,
+  description_ta text,
+  currency text NOT NULL DEFAULT 'LKR'::text,
+  price_minor bigint NOT NULL CHECK (price_minor >= 0),
+  billing_period text NOT NULL CHECK (billing_period = ANY (ARRAY['none'::text, 'monthly'::text, 'quarterly'::text, 'yearly'::text, 'one_time'::text])),
+  included_active_ads integer NOT NULL DEFAULT 2 CHECK (included_active_ads >= 0),
+  extra_ad_fee_minor bigint NOT NULL DEFAULT 0 CHECK (extra_ad_fee_minor >= 0),
+  listing_validity_days integer NOT NULL DEFAULT 45,
+  max_photos integer NOT NULL DEFAULT 15,
+  boost_credits integer NOT NULL DEFAULT 0,
+  featured_credits integer NOT NULL DEFAULT 0,
+  analytics_tier text NOT NULL DEFAULT 'basic'::text CHECK (analytics_tier = ANY (ARRAY['basic'::text, 'extended'::text, 'advanced'::text])),
+  grants_verification_badge boolean NOT NULL DEFAULT false CHECK (grants_verification_badge = false),
+  published_at timestamp with time zone,
+  created_by_staff uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT plan_versions_pkey PRIMARY KEY (id),
+  CONSTRAINT plan_versions_plan_id_fkey FOREIGN KEY (plan_id) REFERENCES public.membership_plans(id),
+  CONSTRAINT plan_versions_created_by_staff_fkey FOREIGN KEY (created_by_staff) REFERENCES public.staff_accounts(id)
+);
+CREATE TABLE public.memberships (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  profile_id uuid NOT NULL,
+  plan_version_id uuid NOT NULL,
+  status text NOT NULL CHECK (status = ANY (ARRAY['trial'::text, 'active'::text, 'grace'::text, 'canceled_at_period_end'::text, 'expired'::text, 'suspended'::text])),
+  is_complimentary boolean NOT NULL DEFAULT false,
+  granted_reason text,
+  current_period_start timestamp with time zone NOT NULL DEFAULT now(),
+  current_period_end timestamp with time zone,
+  auto_renew boolean NOT NULL DEFAULT false,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT memberships_pkey PRIMARY KEY (id),
+  CONSTRAINT memberships_profile_id_fkey FOREIGN KEY (profile_id) REFERENCES public.profiles(id),
+  CONSTRAINT memberships_plan_version_id_fkey FOREIGN KEY (plan_version_id) REFERENCES public.plan_versions(id)
+);
+CREATE TABLE public.entitlement_ledger (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  profile_id uuid NOT NULL,
+  credit_type text NOT NULL CHECK (credit_type = ANY (ARRAY['extra_listing'::text, 'boost'::text, 'featured'::text])),
+  delta integer NOT NULL,
+  reason text NOT NULL,
+  reference_id text UNIQUE,
+  expires_at timestamp with time zone,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT entitlement_ledger_pkey PRIMARY KEY (id),
+  CONSTRAINT entitlement_ledger_profile_id_fkey FOREIGN KEY (profile_id) REFERENCES public.profiles(id)
+);
+CREATE TABLE public.orders (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  order_number text NOT NULL DEFAULT ('ORD-'::text || upper(substr(encode(gen_random_bytes(5), 'hex'::text), 1, 8))) UNIQUE,
+  profile_id uuid,
+  plan_version_id uuid,
+  provider text NOT NULL,
+  amount_minor bigint NOT NULL CHECK (amount_minor >= 0),
+  currency text NOT NULL DEFAULT 'LKR'::text,
+  status text NOT NULL DEFAULT 'created'::text CHECK (status = ANY (ARRAY['created'::text, 'pending'::text, 'authorized'::text, 'paid'::text, 'failed'::text, 'canceled'::text, 'refunded'::text, 'partially_refunded'::text, 'disputed'::text])),
+  idempotency_key text NOT NULL UNIQUE,
+  provider_ref text UNIQUE,
+  explicit_consent_at timestamp with time zone,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT orders_pkey PRIMARY KEY (id),
+  CONSTRAINT orders_profile_id_fkey FOREIGN KEY (profile_id) REFERENCES public.profiles(id),
+  CONSTRAINT orders_plan_version_id_fkey FOREIGN KEY (plan_version_id) REFERENCES public.plan_versions(id)
+);
+CREATE TABLE public.payment_events (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  provider text NOT NULL,
+  provider_event_id text NOT NULL,
+  order_id uuid,
+  signature_valid boolean NOT NULL DEFAULT false,
+  payload_redacted jsonb NOT NULL DEFAULT '{}'::jsonb,
+  processed_at timestamp with time zone,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT payment_events_pkey PRIMARY KEY (id),
+  CONSTRAINT payment_events_order_id_fkey FOREIGN KEY (order_id) REFERENCES public.orders(id)
+);
+CREATE TABLE public.invoices (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  invoice_number text NOT NULL UNIQUE,
+  order_id uuid NOT NULL,
+  subtotal_minor bigint NOT NULL,
+  tax_minor bigint NOT NULL DEFAULT 0,
+  total_minor bigint NOT NULL,
+  currency text NOT NULL DEFAULT 'LKR'::text,
+  issued_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT invoices_pkey PRIMARY KEY (id),
+  CONSTRAINT invoices_order_id_fkey FOREIGN KEY (order_id) REFERENCES public.orders(id)
+);
+CREATE TABLE public.refunds (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  order_id uuid NOT NULL,
+  amount_minor bigint NOT NULL CHECK (amount_minor > 0),
+  reason text NOT NULL,
+  status text NOT NULL DEFAULT 'requested'::text CHECK (status = ANY (ARRAY['requested'::text, 'approved'::text, 'processed'::text, 'rejected'::text])),
+  approved_by_staff uuid,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT refunds_pkey PRIMARY KEY (id),
+  CONSTRAINT refunds_order_id_fkey FOREIGN KEY (order_id) REFERENCES public.orders(id),
+  CONSTRAINT refunds_approved_by_staff_fkey FOREIGN KEY (approved_by_staff) REFERENCES public.staff_accounts(id)
+);
+CREATE TABLE public.promotions (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  listing_id uuid NOT NULL,
+  promotion_type text NOT NULL CHECK (promotion_type = ANY (ARRAY['bump'::text, 'boost'::text, 'featured'::text])),
+  district_id text NOT NULL,
+  starts_at timestamp with time zone NOT NULL,
+  ends_at timestamp with time zone NOT NULL,
+  status text NOT NULL DEFAULT 'paused'::text CHECK (status = ANY (ARRAY['scheduled'::text, 'active'::text, 'paused'::text, 'expired'::text, 'canceled'::text])),
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  bump_count integer NOT NULL DEFAULT 0 CHECK (bump_count >= 0),
+  last_bumped_at timestamp with time zone,
+  credit_ledger_id uuid,
+  CONSTRAINT promotions_pkey PRIMARY KEY (id),
+  CONSTRAINT promotions_listing_id_fkey FOREIGN KEY (listing_id) REFERENCES public.listings(id),
+  CONSTRAINT promotions_district_id_fkey FOREIGN KEY (district_id) REFERENCES public.districts(id),
+  CONSTRAINT promotions_credit_ledger_id_fkey FOREIGN KEY (credit_ledger_id) REFERENCES public.entitlement_ledger(id)
+);

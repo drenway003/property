@@ -7,6 +7,7 @@ import {
   clearSessionCookies,
   getAuthenticatedUser,
   getClientIp,
+  isStaffProfileId,
 } from '@/lib/auth';
 import { consumeOtp } from '@/lib/otp';
 import { createServerAdminSupabaseClient } from '@/lib/supabase';
@@ -118,7 +119,7 @@ export async function POST(req: NextRequest) {
   const dueAt = new Date(Date.now() + 30 * 86400_000).toISOString();
   const { data: matchedProfile } = await sb.from('profiles').select('id').eq('phone_e164', norm.e164).maybeSingle();
 
-  if (matchedProfile?.id) {
+  if (matchedProfile?.id && !(await isStaffProfileId(sb, matchedProfile.id))) {
     const { data: rpcData } = await sb.rpc('initiate_account_deletion', {
       p_profile_id: matchedProfile.id,
       p_source: 'web_public',
