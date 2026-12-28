@@ -1,3 +1,6 @@
+import {localReviewer} from '@/lib/test-team';
+import {localSandbox,sandbox} from '@/lib/sandbox';
+import {testCustomer} from '@/lib/sandbox';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   assertOriginSafeForCookieMutation,
@@ -25,7 +28,7 @@ export async function POST(req: NextRequest) {
   }
 
   const ip = getClientIp(req);
-  const ipLimit = checkRateLimit(`staff-login:ip:${ip}`, 12, 15 * 60_000);
+  const ipLimit = (await checkRateLimit(`staff-login:ip:${ip}`, 12, 15 * 60_000));
   if (!ipLimit.allowed) {
     return NextResponse.json(
       { error: 'RATE_LIMITED', message: `Too many sign-in attempts. Try again in ${ipLimit.retryAfterSec}s.` },
@@ -33,7 +36,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  let body: { email?: string; password?: string; portal?: string; turnstile_token?: string };
+  let body: { totp?:string;email?: string; password?: string; portal?: string; turnstile_token?: string };
   try {
     body = await req.json();
   } catch {
@@ -59,7 +62,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const idLimit = checkRateLimit(`staff-login:id:${email}`, 8, 15 * 60_000);
+  const idLimit = (await checkRateLimit(`staff-login:id:${email}`, 8, 15 * 60_000));
   if (!idLimit.allowed) {
     return NextResponse.json(
       { error: 'RATE_LIMITED', message: 'Too many attempts for this staff account. Please wait and try again.' },
@@ -67,6 +70,21 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  if(localSandbox(req)){
+    const root=portal==='super_admin'&&email==='reviewer@example.test'&&process.env.PB_LOCAL_REVIEW_PASSWORD&&password===process.env.PB_LOCAL_REVIEW_PASSWORD;
+    const user=root?testCustomer('', 'Local test reviewer'):localReviewer(email,password,portal);
+    if(!user)
+      return NextResponse.json({message:'Local test reviewer credentials required.'},{status:401,headers:NO_STORE});
+
+    user.staff_id=user.id;
+    user.staff_role=portal;
+    user.email=email;
+    const key=crypto.randomUUID();
+    sandbox.staff.set(key,{user,expires:Date.now()+3600000});
+    const response=NextResponse.json({user,portal,redirect_to:getPortalHomePath(portal)},{headers:NO_STORE});
+    setStaffSessionCookies(response,req,key,crypto.randomUUID(),portal);
+    return response;
+  }
   const sbPublic = createPublicSupabaseClient();
   const sbAdmin = createServerAdminSupabaseClient();
   if (!sbPublic || !sbAdmin) {
@@ -189,6 +207,17 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const factor=sbPublic.auth.mfa;
+  const listed=await factor.listFactors();
+  const enrolled=listed.data?.totp.find(f=>f.status==='verified');
+  if(enrolled||user.staff_mfa_enabled||process.env.REQUIRE_STAFF_MFA==='true'||process.env.NODE_ENV==='production'&&process.env.PB_TEST_ENVIRONMENT!=='true'){
+    const verified=enrolled&&/^\d{6}$/.test(body.totp||'')?await factor.challengeAndVerify({factorId:enrolled.id,code:body.totp!}):null;
+    if(!verified?.data?.access_token){
+      await sbPublic.auth.signOut({scope:'local'});
+      return NextResponse.json({error:enrolled?'TOTP_REQUIRED':'MFA_SETUP_REQUIRED',message:enrolled?'Enter a current six-digit authenticator code.':'Staff MFA enrollment is required. Contact your administrator.'},{status:403,headers:NO_STORE});
+    }
+    data.session=verified.data;user.staff_mfa_enabled=true;
+  }
   await recordUserSession({ profileId: user.id, refreshToken: data.session.refresh_token, req });
   await sbAdmin.from('audit_logs').insert({
     actor_profile_id: user.id,

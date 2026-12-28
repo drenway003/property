@@ -1,32 +1,179 @@
-# Property Book — Progress & Handover (`STATUS.md`)
+# Property Book • Release review
 
-**Date:** 2026-12-24
-**Branch:** `main` (pulled `ef25a90`, applied `Property_Book_settings_patch.zip`, implemented security hardening, Settings password change, and dormant Bump/Boost migration `0007`)
-**Platform Mode:** `FREE` (enforced server-side and client-side; zero commercial payloads exposed)
-**Design Lock:**
-- `docs/design-reference/Property platform UI preview - Customer app.html` — SHA-256 `fe6e322da525aec0d0f170f4ee972d4475ec3136d55d6aa4abd219950616288d` (UNMODIFIED)
-- `docs/design-reference/Property_Book_Approved_UI_Reference.css` — SHA-256 `3b2858451c56fa6399d5ca07dbb49b68b30e6ae6f2fc020cedea965e6046e5d2` (EXACT EXTRACT)
+**Local test build only. Public release is blocked.** This revision supersedes earlier completion claims. The latest owner instructions override the December 23 plan on identity and monetization. Both switches default off. FREE blocks paid actions even if a Super Admin enables boosts. Only listing boosts remain in scope.
 
-## Master Phase Status
+## Test access
 
-| Phase | Status | Evidence / Notes |
+Open http://127.0.0.1:3101/ and use a test number. Sandbox OTP appears in the browser. Existing staff sign in separately at /admin/login with their assigned portal. Never forward the port or use real customer details. Test credentials are not included. On Windows with Node 22 and the supplied local test environment, restart from the checkout with `powershell -File scripts/start-test.ps1`. Build with PB_LOCAL_ONLY=true for Next start. Test records use the owner's approved Supabase project and Cloudflare R2.
+
+## Current evidence
+
+* Supabase migrations 0009–0014 applied. FREE, require_nic false, boost_enabled false. Four expected listing, media and promotion triggers installed. Authenticated users lack execute access to apply_staff_control. Saves and likes use RLS. A second signed-in account could not read either test row.
+* Temporary Super Admin, Central Admin, Area Admin, Support and Finance logins passed. Staff portal, queue, audit, team and control access checked per role. District assignment and removal, permission grant and revocation, staff suspension, reactivation and session revocation requests passed. Suspended staff and customers received 401 on the queue. Central Admin could not enable NIC.
+* Customer signup, language preference, individual business approval, Kandy land sale draft, price edit, three processed photos, submission, out-of-district denial, changes requested, correction, approval, public listing and photo, contact suppression, pause, public removal, delete and customer suspension/reactivation passed. The connected five-listing browser run cleaned up all 15 test photos and six synthetic profiles. Audit history remains.
+* Local checks covered NIC, boost, category and district switches in both directions and stale versions. The shared project stayed in FREE mode. Unit tests exercised all four purposes against nine categories. Playwright inspected the available form controls for all 19 supported purpose and category pairs in the isolated app. Five representative combinations went through connected approval.
+* The 97 local page and method probes returned 40 OK, one redirect and 56 client errors for unauthenticated, missing, invalid, disabled or retired routes. No 5xx. This is a smoke check, not full endpoint coverage. The gallery has 20 sandbox screens at four widths. It does not cover every role and state.
+
+## Browser regression
+
+The Edge script uses independent customer and staff contexts with synthetic test data. Each test listing receives three generated PNG patterns. The reviewer opens and decodes the processed photos before approval. The script reloads the owner page and checks persisted category, status and numeric fields via the owner's session.
+
+| Posting choice | Fields checked | Connected result |
+| --- | --- | --- |
+| Rent • Shop | 850 sq ft, 3 parking spaces, 12 months, six months of advance at LKR 75,000, fixed water fee and separate electricity meter | Approved and publicly displayed LKR 450,000 advance and three-phase power |
+| Rent • House | 2 bedrooms, 1 bathroom | Approved |
+| Sale • Land | 12 perches at LKR 500,000 per perch, total LKR 6,000,000 | Approved |
+| Lease • Commercial | 825 square feet, 36 months, LKR 2,400,000 total, LKR 66,666.67 monthly equivalent | Approved |
+| Room sharing • Bed space | Per room, 5 total, 2 available | Personal quota denied the fourth submission. Individual business approval unlocked it on the same account |
+
+The listing API previously surfaced expected database refusals as 500 responses. The handler now returns 422 with allowlisted guidance for quota, photos, eligibility and unavailable posting options. Other database messages stay private. No additional schema change was needed after 0014.
+
+The final isolated browser run also passed zero-bed occupancy and reopening, extended-field search, saving and restoring a prior posting configuration, registered-company submission, duplicate-photo rejection, availability confirmation, pause and resume, requested corrections, title edit and resubmission, sold status and removal, customer suspension and reactivation with stale session denial, and NIC, paid boost, land and Kandy switches in both directions. Shared configuration remained unchanged.
+
+The staff test creates four subordinate users through the Super Admin form, signs into each portal, checks team menu visibility, suspends each account, verifies its queue returns 401, then reactivates it. A selector originally matched district buttons outside the dialog. It now targets the create-account dialog. Repeated isolated runs reached the staff login rate limit. A fresh isolated test process passed without changing the limit.
+
+## Posting configuration
+
+Open Super Admin → Posting settings → Configure posting forms. Select a purpose and category. Configure advertiser eligibility, stop new posts, change subtype choices, hide or require extended fields, order them within sections, and add text fields. Save with a reason. To restore settings, load a prior configuration and save the selected combination. The history selector reads the last 20 changes. Form versions use the existing append-only audit table. Listing answers and public summaries use the existing attributes JSON. No new migration was required.
+
+The screens share a form engine. Super Admin can add top-level categories for rent, sale or lease, and override fields by subtype. Sharing remains constrained to the three supported bed and room categories. Base price and measurement requirements, quotas, approval mode, expiry and photo limits remain fixed in the form manager. Simultaneous writes should be serialized at database level before multi-admin rollout. The UI checks versions but the read and insert are separate. Historical listing summaries persist until the owner edits the listing.
+
+The posting experience uses grouped sections with a preview and photo step. Choose a different cover or move a photo later while the draft is editable. Map coordinates are rounded to two decimals unless the advertiser explicitly publishes a six-decimal pin. Explore uses only advertised points and estimates distance when the visitor grants location access. OpenStreetMap frames were blocked by the test to avoid transmitting test locations. The marker URL and local filters were verified, not third-party map rendering. The facilities panel uses the available values in the loaded listings. Text search includes the extended summary. The sharing price choice is kept in listing attributes while the legacy price period stays person_month. The web app displays the chosen basis.
+
+## Latest release checks
+
+* The isolated browser run exercised map placement, utility filtering, custom categories, subtype access settings, draft photo reordering and form history. No custom category was created in the shared database.
+* A connected disposable Support account enrolled in Supabase TOTP. Password alone was denied access to queues. The valid authenticator challenge granted access, then the temporary account was removed. Existing staff need enrollment and recovery procedures before enforcing production access. Turnstile widgets and server checks are wired but require live site and secret keys. Public OTP requests fail closed while SMS remains unconfigured.
+* The 72-request local smoke run used 4 concurrent clients and sample data. Feed, search and detail p95 times were 157, 100 and 109 ms. These figures do not measure Supabase, storage or real-world production load.
+* Preflight is expected to exit nonzero against the test environment. Missing settings include live SMS, Turnstile, production session secret, MFA flag and HTTPS origin. Review test records before release. Do not deploy the test launcher or expose either test port.
+
+## Phase assessment
+
+| Phase | State | Work remaining |
+| --- | --- | --- |
+| 1 Security and deletion | PARTIAL | Live Turnstile verification, proxy and limit validation, public OTP deletion, purge and retention job, exhaustive role matrix and RLS review |
+| 2 Authentication | PARTIAL | Live SMS, staff enrollment and step-up, rotation failure handling, phone change and recovery |
+| 3 Identity and business | PARTIAL | Confirm NIC conversion rules, permanent secret and legal basis before enabling. Rehearse registered company and resubmission |
+| 4 Listings | PARTIAL | Active photo revisions, performance analytics beyond views, permanent approved media storage and live field-check operations |
+| 5 Operations | PARTIAL | Atomic multi-table decisions, complete queue and permission coverage, SLA and field-by-field revision differences, larger customer directory pagination |
+| 6 Customer tools | PARTIAL | Saved search delivery, localization, support and recovery follow-through |
+| 7 Boost payments | BLOCKED | Provider, owner pricing, checkout, signed webhook, reconciliation, refunds, feed limits and rollback. Keep off |
+| 8 Release | PARTIAL | Full keyboard and language QA, k6, production R2 and hosting, Android ID and signing keys, Play review and legal review |
+
+## Commands
+
+Run from the repository with the isolated server on 3100 and the connected server on 3101. The local suite requires a matching ephemeral PB_LOCAL_REVIEW_PASSWORD. Leave PB_TEST_RECORDS unset for isolated checks. Set PB_TEST_RECORDS=approved only for the connected test commands with --env-file. Use a disposable test environment only.
+
+```
+npm run typecheck
+npm test
+npm run verify:design-lock
+npm run build
+npm audit --omit=dev
+node scripts/browser-workflow.mjs
+node scripts/test-local-load.mjs
+node --env-file="$HOME/Downloads/.env" scripts/test-mfa.mjs
+node --env-file="$HOME/Downloads/.env" scripts/check-launch.mjs
+node --env-file="$HOME/Downloads/.env" --experimental-strip-types scripts/browser-workflow.mjs
+node scripts/test-local.mjs --inventory
+node scripts/test-local.mjs
+node node_modules/@playwright/test/cli.js test tests/local-ui.spec.mjs --workers=1 --reporter=list
+node --env-file="$HOME/Downloads/.env" --experimental-strip-types scripts/test-connected.mjs
+```
+
+32 tests passed. Shared design references matched. Production build passed. No runtime dependency vulnerabilities were reported during this review. Local UI and API scenarios passed. No public deployment or live payment was attempted.
+
+
+## Posting and live preview verification
+
+Required category fields come before optional sections. House, apartment and annex require bedroom and bathroom counts. Room requires bathroom count, land requires area and commercial requires subtype and floor area. Main labels support Sinhala and Tamil. Optional labels and admin screens still need translation review. The live local browser showed two listings for Super Admin and one for Kandy Area Admin. Central staff management, support cases, finance audit view (empty), and the customer Kandy pin with exact sharing off were opened. Connected Playwright passed and removed 15 photos and six test profiles.
+
+## Web release candidate verification
+
+Scope excludes deployment, live OTP and two-step verification. The 60 API method/path and 37 page probes now assert expected status codes. Coverage includes intentional 404s and missing credentials. The 70 admin checks cover ten methods across guest, customer and five staff roles, using incomplete payloads on write routes. Successful write scenarios are separate tests. Do not treat this as full branch coverage.
+
+The posting wizard now previews Rs. values with lakh and crore equivalents, suggests an editable town-based title and preserves manual totals when changing land area. Re-selecting the current purpose keeps the form. The three fonts ship with the app. Invalid numeric filters, arrays and null bodies in listing and account updates are rejected. Database failures in listing and staff routes have safer responses.
+
+The connected browser run used five listings, three generated images each, and a public map coordinate link. It removed 15 photos and six profiles. Connected API tests separately checked owner and reviewer visibility, guest restrictions before approval, public visibility after approval and removal from public view after pausing. They also checked suspension, reactivation and session revocation. No test profiles remained from that run. The final health-only change adds /api/v1/health?ready=1 for schema availability and R2 configuration. It does not verify bucket writes or replace release preflight.
+
+Use a clean checkout with npm ci and npm run build, PB_LOCAL_ONLY=false. On Windows run scripts/package-local.ps1 to assemble a new standalone directory. Run node apps/web/server.js from the package with runtime configuration supplied separately. Rebuild on the intended host OS for native dependencies. Never deploy sandbox settings. Additional checks used PB_CANDIDATE=1 to select temporary loopback servers.
+
+Clean installation with npm ci --no-fund --no-audit and npm run build passed. The first linked copy lacked Next.js after packaging. The clean install solved that issue and the packaging script now rejects a linked dependency root. The independent Windows package served /post and 11 assets. Readiness returned 503 isolated and 200 with test services. Packaged reruns passed 97 probes, 70 admin checks, the isolated workflow, 72 bounded requests and the 4-width UI test. This does not certify production load or operational readiness. Prior phase limitations still apply.
+
+Additional commands
+
+```
+npm audit --omit=dev
+./scripts/package-local.ps1
+node scripts/check-standalone.mjs
+node scripts/test-local-load.mjs
+```
+
+## Latest review, verification and expiry pass
+
+**Release decision: hold public launch.** This section supersedes earlier route counts and supersedes the old listing review notes. Live deployment, phone provider setup and two-step verification remain outside this local release pass.
+
+- The SQL editor applied migrations 0015, 0016 and 0017 to the approved Supabase test project. The five-minute maintenance job had two successful runs when inspected. Five concurrent requests for a bucket with two permits yielded two permits and three retry delays. Production uses the database limit function and needs a strong signing secret. Test traffic uses the local limiter.
+- Active listing edits now create private revision snapshots. The owner sees the review status, staff compare the proposed listing with the live version, and the guest keeps seeing the approved version. Rejection, resubmission, approval and duplicate decisions were tested. Changes to bed availability can go live immediately. Replacing photos on active ads is still outside this review workflow. Pausing or changing a listing while a review is outstanding can supersede the pending version.
+- Verification requests start in My Listings. Staff can request more information, reject, verify or revoke the badge. The badge, decision and audit row are saved in one database transaction. A new approved revision or leaving active status invalidates the badge. Tests used synthetic evidence. Staff still need a real external check process.
+- Active ads show expiry dates and listing views. Counts are page views recorded after 1.2 seconds on a visible detail page, not unique visitors. The counter retries competing updates and may undercount during heavy traffic. Additional performance metrics and production-scale load validation remain open.
+- The connected tests exercised scoped temporary expiry, renewal, hidden pending media, administrative controls and review. An earlier cleanup left one test profile referenced by revisions. Those synthetic records were removed, zero were left, and cleanup now removes test verification and revision rows before checking for remaining profiles.
+- The latest inventory has 61 API method/path pairs and 37 pages. Scope is expected response status, not comprehensive branch coverage. All 70 isolated role checks passed. Playwright checked 19 posting combinations, five public image galleries, live edit publication, badge visibility and immediate sharing availability. The responsive suite used 360, 390, 768 and 1440 px.
+- Remaining gaps include production Turnstile and session configuration, testing the target host and its proxy headers, backups and restore rehearsal, comprehensive RLS and accessibility checks, legal retention and account purge, permanent approved photo storage, saved search alerts, full language coverage and recovery. Listing revision publication and audit are still separate writes. Keep paid services and NIC off. Live OTP, mandatory staff MFA and HTTPS origin still fail public preflight.
+
+Additional commands run in the release checkout or its separate build directory
+
+```
+npm run build
+npm run typecheck
+npm test
+npm run verify:design-lock
+npm audit --omit=dev
+node scripts/test-maintenance.mjs db/migrations/0015_operational_limits.sql
+node scripts/check-standalone.mjs
+node scripts/test-local.mjs --inventory
+node scripts/test-local.mjs
+node scripts/browser-workflow.mjs
+node scripts/test-local-load.mjs
+node node_modules/@playwright/test/cli.js test tests/local-ui.spec.mjs --workers=1 --reporter=list
+node --env-file="$HOME/Downloads/.env" --experimental-strip-types scripts/test-connected.mjs
+node --env-file="$HOME/Downloads/.env" scripts/check-launch.mjs
+```
+
+PB_CANDIDATE=1 selects loopback ports 3130 and 3131 for the test clients. Connected writes used PB_TEST_RECORDS=approved and only the designated test project. Never set these test flags for the public site.
+
+## Local candidate 39 - release review
+
+Local only. No deployment, production switches or scheduled destruction. Use http://127.0.0.1:3130/auth with synthetic numbers and the displayed sandbox code. The isolated preview does not persist records across restarts.
+
+| Area | Result | Evidence and open requirements |
 |---|---|---|
-| Settings Patch & Password Change | PASS | Applied `Property_Book_settings_patch.zip` (`/settings`, `PATCH /api/v1/account/preferences`, `POST /api/v1/auth/logout-all`). Added `PATCH /api/v1/account/password`, Change password sheet in `/settings`, `GET /api/v1/account/export` (Download my data), and dev-only SQL helper `db/seeds/0004_dev_password_123456789.sql`. |
-| Phase 1 — Security & Legal Blockers | PASS (Local) | Added `requireUser`, `requireStaff`, `checkRateLimit`, `verifyTurnstileToken`. Locked down `/admin`, `/api/v1/admin/queues` (DB-derived district scope), `/api/v1/admin/actions` (self-review forbidden + audit log), `/api/v1/media/upload-url` (session + rate/size/count limits). Rewrote `/api/v1/account/delete` to call `initiate_account_deletion` RPC with honest step reporting and added `/account/delete/status`. |
-| Phase 2 — Authentication & Sessions | PARTIAL | Switched cookies to `SameSite=Lax` with origin checks; publishable-key client for sign-in; added `/api/v1/auth/me`, `/login`, `/signup` (neutral errors), `/logout` (token revoke), `/refresh` (rotation), `/api/v1/account/sessions`. SMS OTP live delivery & Staff TOTP MFA UI remain **BLOCKED** pending SMS provider choice. |
-| Phase 3 — Identity & Business | PARTIAL | NIC validator + HMAC preview live (`/api/v1/identity/validate`). Official registrar NIC conversion corpus **BLOCKED**. Business enrollment & verification review UI expansions pending. |
-| Phase 4 — Listings Lifecycle | PARTIAL | 8-step posting wizard + room sharing + R2 presigned upload API ready. Live R2 bucket upload/EXIF worker **BLOCKED** pending Cloudflare R2 keys. |
-| Phase 5 — Staff Operations | PARTIAL | `/admin` now requires staff role and supports live listing approve/reject + report dismiss/uphold with `audit_logs`. Version diff, MFA challenge UI, and team/district management pending. |
-| Phase 6 — Customer Toolbox | PARTIAL | Moved toast styles from inline hex into `packages/ui/styles/ui.css`. Added Download my data & deletion status tracker. DB-backed saves/likes/follows sync, saved-search alerts job & notifications page pending. |
-| Phase 7 — Paid Model (Dormant PB08) | PASS (FREE lock) | Added `db/migrations/0007_bump_and_boost.sql` (`bump`/`boost`/`featured`, `bump_count`, `last_bumped_at`, `credit_ledger_id`, unique active boost per district, transactional `start_promotion` RPC). Added `/api/v1/promotions/start` returning `404` in `FREE` mode. Payment gateway & Google Play Billing **BLOCKED** pending provider/policy review. |
-| Phase 8 — Quality & Release | NOT STARTED | k6 load tests, full accessibility screenshot pass, and Capacitor Android signed AAB / Play release. |
+| Session and Turnstile | PARTIAL | Origin, HTTPS cookie and hostname checks added. Cloudflare dummy responses tested separately. Supply a real domain, keys and session signing secret and retest over HTTPS. |
+| Photos | PARTIAL | Test Supabase migrations 0018-0020 applied. New approvals use private R2 storage. Playwright verified the old image stayed public through review. Inventory legacy staged photos and reconcile retired or orphaned objects before launch. |
+| Erasure | PARTIAL | Synthetic account passed hold, due, deletion and retry checks. After approved retention periods are reflected in due dates, configure a restricted scheduled worker with failure alerts. Review dry runs before enabling --apply. No schedule enabled. |
+| Localization | PARTIAL | Signup locale switching and mobile wrapping checked. Finish remaining English text, especially validation, consent and staff screens. Obtain native review. |
+| Alerts and recovery | PARTIAL | Saved searches and in-app alerts tested. Lost SIM submits a callback request. Support must verify identity manually. No automatic account transfer or external alert delivery. |
+| Release engineering | PARTIAL | Local HTTP sampling, route inventory and synthetic two-table PostgreSQL restore with deletion replay. Still need representative staging load, access review and a real database and object storage restore drill. |
+| Legal | BLOCKED | Draft multilingual privacy copy. Owner deferred operator, privacy contact and retention terms. Counsel should review notices, consent, retention, support verification and data processors before publication. |
+| Live SMS and staff MFA | BLOCKED | Excluded from this local review. Required before launch. |
 
-## Open BLOCKED Items (Owner Inputs Required)
-1. **Supabase SQL:** Run `db/migrations/0007_bump_and_boost.sql` and `db/seeds/0003_grants_and_all_demo_data.sql` (and optionally `db/seeds/0004_dev_password_123456789.sql` for **dev only** — never in production).
-2. **SMS OTP provider** (e.g. Twilio/Notify.lk/Dialog) to enable real phone verification & public web deletion OTP.
-3. **Cloudflare R2 credentials** (`CLOUDFLARE_R2_ACCOUNT_ID`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`, `PUBLIC_BASE_URL`) for live photo uploads.
-4. **Cloudflare Turnstile** (`TURNSTILE_SECRET_KEY`) for production bot protection.
-5. **Official Sri Lankan NIC conversion corpus** & registrar rules before approving live user verifications.
-6. **Payment provider & Google Play Billing policy review** (kept dormant behind `FREE` lock).
-7. **PDPA legal review** for privacy notice, retention durations, and deletion SLA copy.
-8. **Android package ID & signing keys** for Capacitor Play release.
+Commands for this review (test flags and credentials supplied separately)
+
+```
+npm run typecheck
+npm test
+npm run verify:design-lock
+npm run build
+npm audit --omit=dev
+node scripts/test-local.mjs
+node scripts/test-local-customer.mjs
+node scripts/browser-workflow.mjs
+node node_modules/@playwright/test/cli.js test tests/local-ui.spec.mjs --workers=1 --reporter=list
+node scripts/test-release-load.mjs
+node scripts/test-backup-restore.mjs
+node --env-file="$HOME/Downloads/.env" --experimental-strip-types scripts/test-connected.mjs
+node --env-file="$HOME/Downloads/.env" --experimental-strip-types scripts/test-purge.mjs
+node --env-file="$HOME/Downloads/.env" scripts/check-launch.mjs
+```
+
+Connected checks used the preceding candidate with approved synthetic test records. The latest browser checks used isolated localhost. The route inventory records anonymous responses and does not certify all role and action combinations.

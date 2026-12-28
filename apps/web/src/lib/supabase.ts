@@ -44,14 +44,14 @@ export function isSupabaseConfigured(): boolean {
   return Boolean(url && key && !isPlaceholder(url) && !isPlaceholder(key));
 }
 
-export function createPublicSupabaseClient(): SupabaseClient | null {
+export function createPublicSupabaseClient(token?:string|null): SupabaseClient | null {
   const url = getSupabaseUrl();
   const key = getSupabasePublishableKey();
   if (!url || !key || isPlaceholder(url) || isPlaceholder(key)) return null;
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: {
-      headers: { apikey: key },
+      headers: { apikey: key, ...(token?{Authorization: "Bearer "+token}:{}) },
     },
   });
 }

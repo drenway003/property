@@ -1,3 +1,4 @@
+import {localSandbox,sandbox} from '@/lib/sandbox';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   assertOriginSafeForCookieMutation,
@@ -31,6 +32,8 @@ export async function POST(req: NextRequest) {
 
   const { token } = extractStaffToken(req, portal);
   const staff = await getAuthenticatedStaff(req, portal);
+  if(!staff)return NextResponse.json({error:'STAFF_AUTH_REQUIRED'},{status:401});
+  if(localSandbox(req))for(const [key,s] of sandbox.staff)if(s.user.id===staff.id)sandbox.staff.delete(key);
   const sb = createServerAdminSupabaseClient();
 
   if (sb) {

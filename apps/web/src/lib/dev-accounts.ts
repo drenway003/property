@@ -35,7 +35,7 @@ export interface DevAccountSpec {
 
 export function isDevAccountsEnabled(): boolean {
   if (process.env.ALLOW_DEV_ACCOUNT_SWITCHER === 'false') return false;
-  return process.env.NODE_ENV !== 'production' || process.env.ALLOW_DEV_ACCOUNT_SWITCHER === 'true';
+  return process.env.NODE_ENV !== 'production' && process.env.ALLOW_DEV_ACCOUNT_SWITCHER === 'true';
 }
 
 export const DEV_ACCOUNTS: DevAccountSpec[] = [

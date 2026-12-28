@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { checkRateLimit, requireUser } from '@/lib/auth';
+import { assertOriginSafeForCookieMutation, checkRateLimit, requireUser } from '@/lib/auth';
 import { createR2PresignedUrl, isR2Configured } from '@/lib/r2';
 import { createServerAdminSupabaseClient } from '@/lib/supabase';
 
@@ -17,9 +17,10 @@ export async function POST(req: NextRequest) {
   // Phase 1 fix: require signed-in session before issuing any R2 upload URL.
   const auth = await requireUser(req);
   if ('response' in auth) return auth.response;
+  if (!assertOriginSafeForCookieMutation(req)) return NextResponse.json({ error: 'INVALID_ORIGIN' }, { status: 403 });
   const { user } = auth;
 
-  const limit = checkRateLimit(`media:user:${user.id}`, 30, 10 * 60_000);
+  const limit = (await checkRateLimit(`media:user:${user.id}`, 30, 10 * 60_000));
   if (!limit.allowed) {
     return NextResponse.json(
       { error: 'RATE_LIMITED', message: 'Upload limit reached. Please wait a few minutes.' },
@@ -40,6 +41,7 @@ export async function POST(req: NextRequest) {
   let body: { listing_id?: string; mime_type?: string; size_bytes?: number; is_cover?: boolean; sort_order?: number };
   try {
     body = await req.json();
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return NextResponse.json({ error: 'INVALID_BODY' }, { status: 422 });
   } catch {
     return NextResponse.json({ error: 'INVALID_BODY' }, { status: 422, headers: { 'Cache-Control': 'no-store' } });
   }
@@ -55,6 +57,7 @@ export async function POST(req: NextRequest) {
   }
 
   const sb = createServerAdminSupabaseClient();
+  if (!sb || !body.listing_id || !/^[0-9a-f-]{36}$/i.test(body.listing_id)) return NextResponse.json({error:'DRAFT_REQUIRED'},{status:422});
   let mediaRow = null;
   if (body.listing_id && /^[0-9a-f-]{36}$/i.test(body.listing_id) && sb) {
     // Enforce listing ownership and 15-photo cap
@@ -107,6 +110,7 @@ export async function POST(req: NextRequest) {
       })
       .select('id, object_key, moderation_status')
       .single();
+    if (!data) return NextResponse.json({error:'UPLOAD_UNAVAILABLE'},{status:409});
     mediaRow = data;
   }
 

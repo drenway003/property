@@ -1,3 +1,4 @@
+import {localSandbox,sandbox} from '@/lib/sandbox';
 import { NextRequest, NextResponse } from 'next/server';
 import { assertOriginSafeForCookieMutation, getAuthenticatedUser, resolveAuthUserFromProfile } from '@/lib/auth';
 import { createServerAdminSupabaseClient } from '@/lib/supabase';
@@ -15,13 +16,12 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: 'AUTH_REQUIRED', message: 'Please log in first.' }, { status: 401, headers: NO_STORE });
   }
   const sb = createServerAdminSupabaseClient();
-  if (!sb) {
-    return NextResponse.json({ error: 'NOT_CONFIGURED', message: 'Settings need the database to be connected.' }, { status: 503, headers: NO_STORE });
-  }
+
 
   let body: Record<string, unknown>;
   try {
     body = await req.json();
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return NextResponse.json({ error: 'INVALID_BODY' }, { status: 422 });
   } catch {
     return NextResponse.json({ error: 'INVALID_BODY' }, { status: 422, headers: NO_STORE });
   }
@@ -82,6 +82,12 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: 'NOTHING_TO_UPDATE' }, { status: 422, headers: NO_STORE });
   }
 
+  if(localSandbox(req)){
+    const {email_verified_at,...fields}=update;
+    Object.assign(user,fields);
+    return NextResponse.json({user},{headers:NO_STORE});
+  }
+  if(!sb)return NextResponse.json({error:'NOT_CONFIGURED'},{status:503});
   update.updated_at = new Date().toISOString();
   const { error } = await sb.from('profiles').update(update).eq('id', user.id);
   if (error) {

@@ -12,6 +12,7 @@ export default function HelpPage() {
       </header>
       <main className="pb-narrow page-pad col gap-4">
         <div className="menu">
+          <Link className="menu-row go" href="/notifications">Notifications and support</Link>
           <Link href="/safety" className="menu-row go">
             <div className="grow">
               <span>Safety guidelines</span>

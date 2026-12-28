@@ -5,8 +5,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  devIndicators: false,
   reactStrictMode: true,
-  output: 'standalone',
+  ...(process.env.PB_LOCAL_ONLY==='true'?{}:{output:'standalone'}),
+  experimental: {cpus: 2},
   transpilePackages: ['@property-book/contracts', '@property-book/i18n'],
   outputFileTracingRoot: path.join(__dirname, '../..'),
   poweredByHeader: false,

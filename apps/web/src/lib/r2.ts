@@ -54,7 +54,7 @@ function encodeS3Path(key: string): string {
 }
 
 export function createR2PresignedUrl(params: {
-  method: 'PUT' | 'GET';
+  method: 'PUT' | 'GET' | 'DELETE';
   bucketRole: R2BucketRole;
   objectKey: string;
   expiresSeconds?: number;

@@ -1,4 +1,5 @@
 'use client';
+import {LocalLabel} from '@/components/LocalLabel';
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -123,7 +124,7 @@ export function SmartSearchClient({ listings }: { listings: PublicListing[] }) {
         </div>
 
         <div className="col gap-2">
-          <span className="field-label">Search language</span>
+          <span className="field-label"><LocalLabel text={"Search language"}/></span>
           <div className="row gap-2 wrap">
             <button type="button" className={`chip chip-lg ${locale === 'si' ? 'on' : ''}`} onClick={() => setLocale('si')}>
               සිංහල

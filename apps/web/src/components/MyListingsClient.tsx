@@ -1,4 +1,11 @@
 'use client';
+import {LocalLabel} from '@/components/LocalLabel';
+import {formRule} from '@/lib/terms';
+import {Terms} from './Terms';
+import {usePostingOptions} from './usePostingOptions';
+import type {Answers} from '@/lib/terms';
+import {fieldsFor} from '@/lib/posting';
+import {PhotoManager,ReplacePhoto} from './PhotoManager';
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -13,7 +20,7 @@ interface OwnedListing {
   public_code: string;
   slug: string;
   listing_type: 'rent' | 'buy' | 'lease' | 'sharing';
-  category_id: string;
+  category_id: string; mediaCount?:number; attributes?:{answers?:Answers};
   district_id: string;
   status: string;
   title: string;
@@ -36,6 +43,8 @@ interface OwnedListing {
   beds_available: number | null;
   confirmed_at: string;
   rejection_reason: string | null;
+  verification?:{status:string;decision_reason?:string}; views?:number; expires_at?:string;
+  edit_pending?: boolean; edit_note?:string; edit_values?:Record<string,unknown>;
   updated_at: string;
 }
 
@@ -84,6 +93,8 @@ export function MyListingsClient() {
   const [error, setError] = useState<string | null>(null);
 
   // Edit sheet state
+  const forms=usePostingOptions();
+  const [answers,setAnswers]=useState<Answers>({});
   const [editing, setEditing] = useState<OwnedListing | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editDesc, setEditDesc] = useState('');
@@ -109,7 +120,7 @@ export function MyListingsClient() {
   const [removeTarget, setRemoveTarget] = useState<OwnedListing | null>(null);
 
   const openEditor = useCallback((item: OwnedListing) => {
-    setEditing(item);
+    setAnswers(item.attributes?.answers||{});setEditing(item);
     setEditTitle(item.title);
     setEditDesc(item.description || '');
     setEditPrice(String(Math.round(Number(item.price_minor || 0) / 100)));
@@ -161,12 +172,12 @@ export function MyListingsClient() {
         });
         if (refRes.ok) {
           const refData = await refRes.json().catch(() => ({}));
-          if (refData?.user && refData?.access_token) {
+          if (refData?.user) {
             setSession(refData.user, refData.access_token);
             res = await fetch('/api/v1/my-listings', {
               cache: 'no-store',
               credentials: 'same-origin',
-              headers: { Authorization: `Bearer ${refData.access_token}` },
+
             });
           }
         }
@@ -203,7 +214,7 @@ export function MyListingsClient() {
 
   const runAction = async (
     item: OwnedListing,
-    action: 'pause' | 'resume' | 'mark_sold_rented' | 'submit_for_review' | 'reconfirm',
+    action: 'request_verification' | 'pause' | 'resume' | 'mark_sold_rented' | 'submit_for_review' | 'reconfirm',
     successMsg: string
   ) => {
     setBusyId(item.id);
@@ -260,7 +271,7 @@ export function MyListingsClient() {
       setEditError('Title must be at least 5 characters.');
       return;
     }
-    const numericPrice = Number(editPrice.replace(/[^\d.]/g, ''));
+    const numericPrice = Number(editPrice.replaceAll(',',''));
     if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
       setEditError('Enter a valid price in LKR.');
       return;
@@ -275,7 +286,7 @@ export function MyListingsClient() {
           action: 'save_edit',
           title: editTitle.trim(),
           description: editDesc.trim(),
-          price_rupees: numericPrice,
+          price_rupees: numericPrice,answers,
           negotiable: editNegotiable,
           deposit_text: editDeposit.trim() || null,
           district_id: editDistrict,
@@ -320,7 +331,7 @@ export function MyListingsClient() {
       <main className="pb-narrow page-pad pb-mobile-pad col gap-4">
         <div className="row between wrap gap-2">
           <div className="col">
-            <h1 className="lg bold">My listings</h1>
+            <h1 className="lg bold"><LocalLabel text={"My listings"}/></h1>
             <span className="xs muted">Edit details, update availability, pause, or remove your posted properties.</span>
           </div>
           <Link href="/post" className="btn btn-primary btn-sm">+ Post property</Link>
@@ -332,7 +343,7 @@ export function MyListingsClient() {
           <div className="card pad col gap-3">
             <span className="md bold">Log in to manage your posts</span>
             <p className="sm muted">Sign in with your Sri Lankan mobile number to view, edit, pause, or remove your posted properties.</p>
-            <Link href="/auth?next=/my-listings" className="btn btn-primary btn-block">Log in</Link>
+            <Link href="/auth?next=/my-listings" className="btn btn-primary btn-block"><LocalLabel text={"Log in"}/></Link>
           </div>
         ) : (
           <>
@@ -367,7 +378,7 @@ export function MyListingsClient() {
               <div className="card empty">
                 <span className="md bold">No listings here yet</span>
                 <p className="sm muted">Create your first listing and manage it anytime from this page.</p>
-                <Link href="/post" className="btn btn-primary btn-sm">Post a property</Link>
+                <Link href="/post" className="btn btn-primary btn-sm"><LocalLabel text={"Post a property"}/></Link>
               </div>
             ) : (
               <div className="col gap-3">
@@ -399,21 +410,31 @@ export function MyListingsClient() {
                         </span>
                       </div>
 
+                      {item.status==='active'&&<p className="sm">{item.views??0} listing views{item.expires_at?' · Expires '+new Date(item.expires_at).toLocaleDateString('en-GB',{timeZone:'Asia/Colombo'}):''}</p>}
+                      {item.status==='active'&&!item.property_verified&&<details className="card pad"><summary>Property verification · {item.verification?.status?.replaceAll('_',' ')||'Optional'}</summary>
+                        <p>Staff will arrange an external check. Do not upload personal documents or ID photos.</p>
+                        {item.verification?.decision_reason&&<p>{item.verification.decision_reason}</p>}
+                        {!['pending','under_review'].includes(item.verification?.status||'')&&<button type="button" className="btn" disabled={busy||item.edit_pending} onClick={()=>runAction(item,'request_verification','Verification requested')}><LocalLabel text={"Request property verification"}/></button>}
+                      </details>}
+                      {item.status==='active'&&!item.edit_pending&&!!item.mediaCount&&<ReplacePhoto id={item.id} count={item.mediaCount} reload={loadListings}/>}
+                      {item.edit_pending&&<p role="status">Changes awaiting review. Your approved version is still live.</p>}
+                      {item.edit_note&&<p>Changes requested: {item.edit_note}. Your approved version is still live.</p>}
                       {item.status === 'rejected' && item.rejection_reason && (
                         <div className="notice notice-danger">
                           <span><strong>Needs update:</strong> {item.rejection_reason}</span>
                         </div>
                       )}
 
+                      {['draft','expired','rejected'].includes(item.status)&&<PhotoManager id={item.id} initial={item.mediaCount}/>}
                       <div className="row gap-2 wrap">
                         {item.status !== 'suspended' && (
-                          <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => openEditor(item)}>
-                            Edit post
+                          <button type="button" className="btn btn-sm btn-primary" disabled={busy||item.edit_pending} onClick={() => openEditor({...item,...item.edit_values})}>
+                            <LocalLabel text={"Edit post"}/>
                           </button>
                         )}
                         {item.status === 'active' && (
                           <>
-                            <Link href={`/listings/${item.slug}`} className="btn btn-sm">View live</Link>
+                            <Link href={`/listings/${item.slug}`} className="btn btn-sm"><LocalLabel text={"View live"}/></Link>
                             <button
                               type="button"
                               className="btn btn-sm"
@@ -428,7 +449,7 @@ export function MyListingsClient() {
                               disabled={busy}
                               onClick={() => runAction(item, 'pause', 'Listing paused')}
                             >
-                              Pause
+                              <LocalLabel text={"Pause"}/>
                             </button>
                             <button
                               type="button"
@@ -436,7 +457,7 @@ export function MyListingsClient() {
                               disabled={busy}
                               onClick={() => runAction(item, 'mark_sold_rented', 'Marked sold/rented')}
                             >
-                              Mark sold/rented
+                              <LocalLabel text={"Mark sold/rented"}/>
                             </button>
                           </>
                         )}
@@ -447,7 +468,7 @@ export function MyListingsClient() {
                             disabled={busy}
                             onClick={() => runAction(item, 'pause', 'Listing paused')}
                           >
-                            Pause
+                            <LocalLabel text={"Pause"}/>
                           </button>
                         )}
                         {item.status === 'paused' && (
@@ -457,7 +478,7 @@ export function MyListingsClient() {
                             disabled={busy}
                             onClick={() => runAction(item, 'resume', 'Sent for review')}
                           >
-                            Resume
+                            <LocalLabel text={"Resume"}/>
                           </button>
                         )}
                         {['draft', 'rejected', 'expired'].includes(item.status) && (
@@ -476,7 +497,7 @@ export function MyListingsClient() {
                           disabled={busy}
                           onClick={() => setRemoveTarget(item)}
                         >
-                          Remove
+                          <LocalLabel text={"Remove"}/>
                         </button>
                       </div>
                     </div>
@@ -524,10 +545,10 @@ export function MyListingsClient() {
                 <span className="field-label">Price (LKR)</span>
                 <input className="input" inputMode="numeric" value={editPrice} onChange={(e) => setEditPrice(e.target.value)} required />
               </label>
-              <label className="col gap-1 grow">
+              {editing.listing_type!=='buy'&&<label className="col gap-1 grow">
                 <span className="field-label">Deposit / advance</span>
                 <input className="input" value={editDeposit} onChange={(e) => setEditDeposit(e.target.value)} placeholder="e.g. 2 months" />
-              </label>
+              </label>}
             </div>
 
             <label className="check">
@@ -566,34 +587,35 @@ export function MyListingsClient() {
                   <span className="field-label">Beds available now</span>
                   <input className="input" type="number" min={0} value={editBedsAvail} onChange={(e) => setEditBedsAvail(e.target.value)} />
                 </label>
+                <label className="col gap-1 grow">Bathrooms<input className="input" type="number" min={1} required={['house','room','annex','apartment'].includes(editing.category_id)} value={editBathrooms} onChange={e=>setEditBathrooms(e.target.value)}/></label>
               </div>
             ) : (
               <div className="row gap-2 wrap">
-                <label className="col gap-1 grow" style={{ minWidth: 90 }}>
+                {fieldsFor(editing.category_id).includes('bedrooms') && (<label className="col gap-1 grow" style={{ minWidth: 90 }}>
                   <span className="field-label">Bedrooms</span>
-                  <input className="input" type="number" min={0} value={editBedrooms} onChange={(e) => setEditBedrooms(e.target.value)} />
-                </label>
-                <label className="col gap-1 grow" style={{ minWidth: 90 }}>
+                  <input className="input" type="number" min={1} required value={editBedrooms} onChange={(e) => setEditBedrooms(e.target.value)} />
+                </label>)}
+                {fieldsFor(editing.category_id).includes('bathrooms') && (<label className="col gap-1 grow" style={{ minWidth: 90 }}>
                   <span className="field-label">Bathrooms</span>
                   <input className="input" type="number" min={0} value={editBathrooms} onChange={(e) => setEditBathrooms(e.target.value)} />
-                </label>
-                <label className="col gap-1 grow" style={{ minWidth: 90 }}>
+                </label>)}
+                {fieldsFor(editing.category_id).includes('parking_spots') && (<label className="col gap-1 grow" style={{ minWidth: 90 }}>
                   <span className="field-label">Parking</span>
                   <input className="input" type="number" min={0} value={editParking} onChange={(e) => setEditParking(e.target.value)} />
-                </label>
+                </label>)}
               </div>
             )}
 
             <div className="row gap-2 wrap">
-              <label className="col gap-1 grow" style={{ minWidth: 110 }}>
+              {fieldsFor(editing.category_id).includes('land_perches') && (<label className="col gap-1 grow" style={{ minWidth: 110 }}>
                 <span className="field-label">Land (perches)</span>
-                <input className="input" type="number" step="0.1" min={0} value={editLand} onChange={(e) => setEditLand(e.target.value)} />
-              </label>
-              <label className="col gap-1 grow" style={{ minWidth: 110 }}>
+                <input className="input" type="number" step="0.01" min={editing.category_id==='land'?0.01:0} required={editing.category_id==='land'} value={editLand} onChange={(e) => setEditLand(e.target.value)} />
+              </label>)}
+              {fieldsFor(editing.category_id).includes('floor_area_sqft') && (<label className="col gap-1 grow" style={{ minWidth: 110 }}>
                 <span className="field-label">Floor area (sq ft)</span>
-                <input className="input" type="number" min={0} value={editSqft} onChange={(e) => setEditSqft(e.target.value)} />
-              </label>
-              <label className="col gap-1 grow" style={{ minWidth: 120 }}>
+                <input className="input" type="number" min={editing.category_id==='commercial'?1:0} required={editing.category_id==='commercial'} value={editSqft} onChange={(e) => setEditSqft(e.target.value)} />
+              </label>)}
+              {editing.furnishing && (<label className="col gap-1 grow" style={{ minWidth: 120 }}>
                 <span className="field-label">Furnishing</span>
                 <select className="field" value={editFurnishing} onChange={(e) => setEditFurnishing(e.target.value)}>
                   <option value="">Not set</option>
@@ -601,7 +623,7 @@ export function MyListingsClient() {
                   <option value="semi_furnished">Semi-furnished</option>
                   <option value="furnished">Furnished</option>
                 </select>
-              </label>
+              </label>)}
             </div>
 
             <div className="row gap-4">
@@ -617,11 +639,12 @@ export function MyListingsClient() {
               </label>
             </div>
 
+            <Terms type={editing.listing_type} category={editing.category_id} rule={formRule(forms?.rules||{},editing.listing_type,editing.category_id,answers)} values={answers} set={setAnswers} price={+editPrice} area={+editLand}/>
             {editError && <div className="notice notice-danger" role="alert">{editError}</div>}
 
             <div className="row gap-2">
               <button type="submit" className="btn btn-primary grow" disabled={saving}>
-                {saving ? 'Saving...' : 'Save changes'}
+                {saving ? 'Saving...' : <LocalLabel text={"Save changes"}/>}
               </button>
               {['draft', 'rejected', 'expired'].includes(editing.status) && (
                 <button
@@ -648,7 +671,7 @@ export function MyListingsClient() {
               &ldquo;{removeTarget.title}&rdquo; ({removeTarget.public_code}) will be removed from public listings and your active list.
             </p>
             <div className="row gap-2">
-              <button type="button" className="btn grow" onClick={() => setRemoveTarget(null)}>Cancel</button>
+              <button type="button" className="btn grow" onClick={() => setRemoveTarget(null)}><LocalLabel text={"Cancel"}/></button>
               <button type="button" className="btn btn-danger-solid grow" disabled={busyId === removeTarget.id} onClick={confirmRemove}>
                 {busyId === removeTarget.id ? 'Removing...' : 'Remove listing'}
               </button>

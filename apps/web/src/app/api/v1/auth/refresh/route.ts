@@ -28,6 +28,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'SUPABASE_NOT_CONFIGURED' }, { status: 503, headers: NO_STORE });
   }
 
+  const oldHash = crypto.createHash('sha256').update(refreshToken).digest('hex');
+  const {data:tracked}=await sbAdmin.from('user_sessions').select('profile_id').eq('token_hash',oldHash).is('revoked_at',null).gt('expires_at',new Date().toISOString()).maybeSingle();
+  if(!tracked)return NextResponse.json({error:'SESSION_EXPIRED'},{status:401,headers:NO_STORE});
   const { data, error } = await sbPublic.auth.refreshSession({ refresh_token: refreshToken });
   if (error || !data.session || !data.user) {
     const res = NextResponse.json({ error: 'SESSION_EXPIRED' }, { status: 401, headers: NO_STORE });
@@ -36,14 +39,12 @@ export async function POST(req: NextRequest) {
   }
 
   const user = await resolveAuthUserFromProfile(sbAdmin, data.user.id);
-  if (!user) {
+  if (!user || user.staff_role || tracked.profile_id!==user.id) {
     const res = NextResponse.json({ error: 'ACCOUNT_UNAVAILABLE' }, { status: 403, headers: NO_STORE });
     clearSessionCookies(res, req);
     return res;
   }
 
-  // Rotate stored session hash
-  const oldHash = crypto.createHash('sha256').update(refreshToken).digest('hex');
   const newHash = crypto.createHash('sha256').update(data.session.refresh_token).digest('hex');
   await sbAdmin
     .from('user_sessions')
@@ -54,7 +55,7 @@ export async function POST(req: NextRequest) {
     })
     .eq('token_hash', oldHash);
 
-  const res = NextResponse.json({ user, access_token: data.session.access_token }, { headers: NO_STORE });
+  const res = NextResponse.json({ user }, { headers: NO_STORE });
   setSessionCookies(res, req, data.session.access_token, data.session.refresh_token);
   return res;
 }

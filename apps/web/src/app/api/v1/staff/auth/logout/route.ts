@@ -1,3 +1,4 @@
+import {localSandbox,sandbox} from '@/lib/sandbox';
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import {
@@ -32,6 +33,7 @@ export async function POST(req: NextRequest) {
   }
 
   const { token } = extractStaffToken(req, portal);
+  if(token && localSandbox(req))sandbox.staff.delete(token);
   const refresh = req.cookies.get(PORTAL_COOKIES[portal].refresh)?.value?.trim();
   const sb = createServerAdminSupabaseClient();
 

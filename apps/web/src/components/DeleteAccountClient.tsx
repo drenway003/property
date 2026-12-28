@@ -1,4 +1,5 @@
 'use client';
+import {LocalLabel} from '@/components/LocalLabel';
 
 import React, { useState } from 'react';
 import Link from 'next/link';
@@ -61,7 +62,7 @@ export function DeleteAccountClient() {
         <Link href="/settings" className="icon-btn" aria-label="Back" style={{ marginLeft: -8 }}>
           <IconBack size={22} />
         </Link>
-        <span className="grow bold">Delete account</span>
+        <span className="grow bold"><LocalLabel text={"Delete account"}/></span>
       </header>
 
       <main className="pb-narrow page-pad col gap-4">
@@ -169,7 +170,7 @@ export function DeleteAccountClient() {
             </label>
 
             <label className="col gap-1">
-              <span className="field-label">Type DELETE to confirm</span>
+              <span className="field-label"><LocalLabel text={"Type DELETE to confirm"}/></span>
               <input className="input" placeholder="DELETE" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
             </label>
 

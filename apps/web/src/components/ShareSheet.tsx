@@ -1,4 +1,5 @@
 'use client';
+import {LocalLabel} from '@/components/LocalLabel';
 
 import React from 'react';
 import { formatLkrPrice, type PublicListing } from '@property-book/contracts';
@@ -38,7 +39,7 @@ export function ShareSheet({ listing, onClose }: { listing: PublicListing; onClo
         <div style={{ alignSelf: 'flex-end', maxWidth: 300, width: '100%', background: 'var(--c-primary-soft)', borderRadius: '20px 20px 4px 20px', padding: 6 }}>
           <div style={{ background: 'var(--c-surface)', borderRadius: 16, overflow: 'hidden' }}>
             <div className="photo" style={{ width: '100%', height: 150 }}>
-              Cover photo
+              <LocalLabel text={"Cover photo"}/>
             </div>
             <div className="col gap-1" style={{ padding: '10px 12px 12px' }}>
               <span className="sm bold">{listing.title}</span>

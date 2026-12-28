@@ -1,3 +1,5 @@
+import {activeTestListings} from './local-feed';
+import {sandbox} from './sandbox';
 // Live Supabase data repository — ZERO hardcoded mock/fixture fallbacks.
 // Enforces FREE mode strictly on every public projection.
 import {
@@ -83,7 +85,7 @@ export async function fetchListings(
   const mode = getPlatformMode();
   const sb = createServerAdminSupabaseClient();
   if (!sb) {
-    let out = [...IN_MEMORY_LISTINGS];
+    let out = [...activeTestListings(),...IN_MEMORY_LISTINGS];
     if (filter.listingType && filter.listingType !== 'all') out = out.filter((l) => l.listing_type === filter.listingType);
     if (filter.category && filter.category !== 'all_types' && filter.category !== 'all_rooms') {
       out = out.filter((l) => l.category_id === filter.category);
@@ -111,7 +113,7 @@ export async function fetchListings(
           (l) =>
             l.title.toLowerCase().includes(q) ||
             l.public_location_label.toLowerCase().includes(q) ||
-            l.description.toLowerCase().includes(q)
+            l.description.toLowerCase().includes(q) || Object.values(l.attributes?.summary||{}).join(' ').toLowerCase().includes(q)
         );
       }
     }
@@ -155,7 +157,7 @@ export async function fetchListings(
     if (filter.q) {
       const safeQ = filter.q.replace(/[%_,]/g, ' ').trim();
       if (safeQ) {
-        query = query.or(`title.ilike.%${safeQ}%,public_location_label.ilike.%${safeQ}%,description.ilike.%${safeQ}%`);
+        query = query.or(`title.ilike.%${safeQ}%,public_location_label.ilike.%${safeQ}%,attributes->>search.ilike.%${safeQ}%,description.ilike.%${safeQ}%`);
       }
     }
 
@@ -180,7 +182,7 @@ export async function fetchListingBySlug(
   const mode = getPlatformMode();
   const sb = createServerAdminSupabaseClient();
   if (!sb) {
-    const found = IN_MEMORY_LISTINGS.find((l) => l.slug === slug) || null;
+    const found = [...activeTestListings(),...IN_MEMORY_LISTINGS].find((l) => l.slug === slug) || null;
     return { listing: found ? sanitizePublicListingForMode(found, mode) : null, dbError: null };
   }
 
@@ -200,6 +202,9 @@ export async function fetchAdvertiserProfile(
   const mode = getPlatformMode();
   const sb = createServerAdminSupabaseClient();
   if (!sb) {
+    const owner=Array.from(sandbox.users.values()).find(p=>p.public_slug===slug);
+    const visible=activeTestListings().filter(r=>r.advertiser_slug===slug);
+    if(owner&&visible.length)return {profile:{public_slug:slug,display_name:owner.display_name,advertiser_category:owner.advertiser_category,is_verified_user:owner.verified,email_confirmed:false,phone_confirmed:true,is_business:owner.business,joined_at:visible[0].created_at,listings_renewed_on_time:0,upheld_scam_reports:0},listings:visible,dbError:null};
     const prof = IN_MEMORY_PROFILES.find((p) => p.public_slug === slug) || null;
     if (!prof) return { profile: null, listings: [], dbError: null };
     const { id: _id, phone_e164: _phone, ...publicProf } = prof;

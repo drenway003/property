@@ -1,3 +1,4 @@
+import {localSandbox,sandbox} from '@/lib/sandbox';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerAdminSupabaseClient } from '@/lib/supabase';
 
@@ -8,6 +9,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'INVALID_RECEIPT' }, { status: 422, headers: { 'Cache-Control': 'no-store' } });
   }
 
+  if(localSandbox(req)){
+    const request=sandbox.receipts.get(receipt);
+    return NextResponse.json(request?{request}:{error:'NOT_FOUND'},{status:request?200:404,headers:{'Cache-Control':'no-store'}});
+  }
   const sb = createServerAdminSupabaseClient();
   if (!sb) return NextResponse.json({ error: 'SUPABASE_NOT_CONFIGURED' }, { status: 503 });
 

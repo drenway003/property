@@ -1,3 +1,4 @@
+import { localSandbox, sandbox } from '@/lib/sandbox';
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import {
@@ -14,6 +15,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'INVALID_ORIGIN' }, { status: 403 });
   }
   const { token } = extractBearerOrCookieToken(req);
+  if (token && localSandbox(req)) sandbox.sessions.delete(token);
   const refresh = req.cookies.get(REFRESH_COOKIE)?.value?.trim();
   const sb = createServerAdminSupabaseClient();
 

@@ -1,3 +1,4 @@
+import { localSandbox, sandbox } from './sandbox';
 // Auth, session, RBAC, rate-limiting & Turnstile helper for Property Book.
 // Keeps secrets strictly server-side. Uses publishable-key client for sign-in,
 // SameSite=Lax cookies on the website, and origin checks on cookie mutations.
@@ -128,6 +129,7 @@ export function phoneToAuthEmail(e164: string): string {
 }
 
 export function isHttpsRequest(req: NextRequest): boolean {
+  if(process.env.NODE_ENV==='production'&&process.env.PB_TEST_ENVIRONMENT!=='true')return true;
   const proto = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
   if (proto) return proto === 'https';
   return req.nextUrl.protocol === 'https:';
@@ -200,9 +202,15 @@ export function clearStaffSessionCookies(res: NextResponse, req: NextRequest, po
 export function assertOriginSafeForCookieMutation(req: NextRequest): boolean {
   const authHeader = req.headers.get('authorization');
   if (authHeader?.toLowerCase().startsWith('bearer ')) return true;
-  if (req.headers.get('x-requested-with')) return true;
+
   const origin = req.headers.get('origin');
-  if (!origin) return true;
+  if(process.env.NODE_ENV==='production'&&process.env.PB_TEST_ENVIRONMENT!=='true'){
+    try{
+      const site=new URL(process.env.NEXT_PUBLIC_SITE_URL||'');
+      return site.protocol==='https:' && origin===site.origin;
+    }catch{return false}
+  }
+  if (!origin) return req.headers.get('x-requested-with')==='PropertyBook';
   const expectedHost = (req.headers.get('x-forwarded-host') || req.headers.get('host') || '').split(',')[0].trim();
   if (!expectedHost) return false;
   try {
@@ -274,7 +282,19 @@ export function getClientIp(req: NextRequest): string {
 // Sliding-window in-memory rate limiter for dev/single-node; swap to Redis/Upstash in multi-instance prod.
 const rateMap = new Map<string, { count: number; resetAt: number }>();
 
-export function checkRateLimit(key: string, maxRequests: number, windowMs: number): { allowed: boolean; retryAfterSec: number } {
+export async function checkRateLimit(key: string, maxRequests: number, windowMs: number): Promise<{ allowed: boolean; retryAfterSec: number }> {
+  if(process.env.NODE_ENV==='production'&&process.env.PB_TEST_ENVIRONMENT!=='true'){
+    const secret=process.env.SESSION_SECRET;
+    const db=createServerAdminSupabaseClient();
+    const unavailable={allowed:false,retryAfterSec:60};
+    if(!db||!secret||secret.length<32)return unavailable;
+    try{
+      const p_key=crypto.createHmac('sha256',secret).update('rate-limit:'+key).digest('hex');
+      const {data,error}=await db.rpc('consume_request_limit',{p_key,p_max:maxRequests,p_ms:windowMs});
+      if(error||!Number.isInteger(data)||data<0)return unavailable;
+      return {allowed:data===0,retryAfterSec:data};
+    }catch{return unavailable}
+  }
   const now = Date.now();
   const entry = rateMap.get(key);
   if (!entry || entry.resetAt <= now) {
@@ -292,6 +312,7 @@ export function checkRateLimit(key: string, maxRequests: number, windowMs: numbe
 export async function verifyTurnstileToken(token: string | null | undefined, ip: string): Promise<{ ok: boolean; reason?: string }> {
   const secret = process.env.TURNSTILE_SECRET_KEY?.trim();
   if (!secret) {
+    if(process.env.NODE_ENV==='production'&&process.env.PB_TEST_ENVIRONMENT!=='true')return {ok:false,reason:'TURNSTILE_NOT_CONFIGURED'};
     return { ok: true, reason: 'TURNSTILE_DEV_BYPASS' };
   }
   if (!token) {
@@ -299,11 +320,18 @@ export async function verifyTurnstileToken(token: string | null | undefined, ip:
   }
   try {
     const form = new URLSearchParams({ secret, response: token, remoteip: ip });
-    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+    if(token.length>2048)return {ok:false,reason:'TURNSTILE_FAILED'};
+      const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+        signal:AbortSignal.timeout(8000),
       method: 'POST',
       body: form,
     });
-    const data = (await res.json()) as { success?: boolean };
+    const data = (await res.json()) as { success?: boolean;hostname?:string };
+      if(!res.ok||data.success!==true)return {ok:false,reason:'TURNSTILE_FAILED'};
+      if(process.env.NODE_ENV==='production'&&process.env.PB_TEST_ENVIRONMENT!=='true'){
+        const expected=new URL(process.env.NEXT_PUBLIC_SITE_URL||'');
+        if(expected.protocol!=='https:'||data.hostname!==expected.hostname)return {ok:false,reason:'TURNSTILE_HOST_MISMATCH'};
+      }
     return { ok: Boolean(data.success), reason: data.success ? undefined : 'TURNSTILE_FAILED' };
   } catch {
     return { ok: false, reason: 'TURNSTILE_UNAVAILABLE' };
@@ -336,7 +364,8 @@ export async function resolveAuthUserFromProfile(
     .eq('profile_id', profile.id)
     .maybeSingle();
 
-  if (staff && staff.active && !staff.revoked_at) {
+  if (staff && (!staff.active || staff.revoked_at)) return null;
+  if (staff) {
     staffRole = staff.staff_role as AuthUser['staff_role'];
     staffId = staff.id;
     staffMfaEnabled = Boolean(staff.mfa_enabled);
@@ -393,6 +422,10 @@ export async function resolveAuthUserFromProfile(
 export async function getAuthenticatedUser(req: NextRequest): Promise<AuthUser | null> {
   const { token } = extractBearerOrCookieToken(req);
   if (!token) return null;
+  if (localSandbox(req)) {
+    const session = sandbox.sessions.get(token);
+    return session && session.expires > Date.now() ? session.user : null;
+  }
 
   const sbAdmin = createServerAdminSupabaseClient();
   if (!sbAdmin) return null;
@@ -410,6 +443,10 @@ export async function getAuthenticatedUser(req: NextRequest): Promise<AuthUser |
 export async function getAuthenticatedStaff(req: NextRequest, portal?: StaffPortal | null): Promise<AuthUser | null> {
   const targetPortal = portal ?? getRequestedPortal(req);
   const { token, viaCookie } = extractStaffToken(req, targetPortal);
+  if(localSandbox(req)){
+    const session=token && sandbox.staff.get(token);
+    return session && session.expires>Date.now() && session.user.staff_role===targetPortal ? session.user:null;
+  }
   if (!token) return null;
 
   const sbAdmin = createServerAdminSupabaseClient();
@@ -420,6 +457,10 @@ export async function getAuthenticatedStaff(req: NextRequest, portal?: StaffPort
 
   const user = await resolveAuthUserFromProfile(sbAdmin, data.user.id);
   if (!user || !user.staff_role) return null;
+  if(user.staff_mfa_enabled||process.env.REQUIRE_STAFF_MFA==='true'||process.env.NODE_ENV==='production'&&process.env.PB_TEST_ENVIRONMENT!=='true'){
+    // Supabase getUser has already authenticated this exact token.
+    try{if(JSON.parse(Buffer.from(token.split('.')[1],'base64url').toString()).aal!=='aal2')return null;user.staff_mfa_enabled=true}catch{return null}
+  }
   if (targetPortal && user.staff_role !== targetPortal) return null;
   if (viaCookie && !targetPortal) return null;
   return user;

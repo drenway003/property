@@ -1,4 +1,5 @@
 'use client';
+import {LocalLabel} from '@/components/LocalLabel';
 
 import React, { useState } from 'react';
 import Link from 'next/link';
@@ -123,7 +124,7 @@ export function AdvertiserProfileClient({
             {listings.map((l, i) => (
               <Link key={l.id} href={`/listings/${l.slug}`} className="row gap-3">
                 <div className={`photo ${i % 2 === 1 ? 'b' : ''}`} style={{ width: 72, height: 56, borderRadius: 12, flex: 'none' }}>
-                  Photo
+                  <LocalLabel text={"Photo"}/>
                 </div>
                 <div className="grow col">
                   <span className="sm bold">{l.title}</span>

@@ -30,6 +30,7 @@ function getInitials(name: string): string {
 }
 
 function periodSuffix(p: PublicListing['price_period']): string {
+  if (p === 'lease_total') return 'total lease';
   if (p === 'month') return '/ month';
   if (p === 'person_month') return '/ person / month';
   if (p === 'perch') return '/ perch';
@@ -91,7 +92,7 @@ export function PropertyCard({ listing }: { listing: PublicListing }) {
             <span className="tag tag-type">{typeTag(listing.listing_type)}</span>
             {isSharing && listing.beds_available !== null && listing.beds_total !== null && (
               <span className="tag tag-active">
-                {listing.beds_available} {listing.beds_available === 1 ? 'bed' : 'beds'} left of {listing.beds_total}
+                {listing.beds_available===0?'Fully occupied':listing.beds_available+' of '+listing.beds_total+' beds available'}
               </span>
             )}
             {isSharing && listing.attributes?.suitability?.[0] && (
@@ -111,7 +112,7 @@ export function PropertyCard({ listing }: { listing: PublicListing }) {
               {formatLkrPrice(listing.price_minor)}{' '}
               {periodSuffix(listing.price_period) && (
                 <span className="sm muted" style={{ fontWeight: 400 }}>
-                  {periodSuffix(listing.price_period)}
+                  {listing.attributes?.summary?.['Sharing price basis']==='Per room'?'/ room / month':periodSuffix(listing.price_period)}
                 </span>
               )}
             </div>
@@ -186,13 +187,13 @@ export function PropertyCard({ listing }: { listing: PublicListing }) {
 
         <Link href={`/listings/${listing.slug}`} className="collage pb-collage-h" style={{ display: 'grid' }}>
           <div className="photo" style={{ width: '100%', height: '100%' }}>
-            {isSharing ? 'Bed and room' : 'Photo'}
+            {(listing.attributes?.processed_photos||listing.public_code.startsWith('TEST-'))?<img className="pb-preview" alt={listing.title} src={'/api/v1/media/photos/'+listing.id+'/0'}/>:(isSharing ? 'Bed and room' : 'Photo')}
           </div>
           <div className="photo b" style={{ width: '100%', height: '100%' }}>
-            {isSharing ? 'Bathroom' : 'Photo'}
+            {(listing.attributes?.processed_photos||listing.public_code.startsWith('TEST-'))?<img className="pb-preview" alt={listing.title} src={'/api/v1/media/photos/'+listing.id+'/1'}/>:(isSharing ? 'Bathroom' : 'Photo')}
           </div>
           <div className="photo c" style={{ width: '100%', height: '100%' }}>
-            {isSharing ? 'Kitchen' : extraPhotos > 0 ? `+ ${extraPhotos} photos` : 'Photo'}
+            {(listing.attributes?.processed_photos||listing.public_code.startsWith('TEST-'))?<img className="pb-preview" alt={listing.title} src={'/api/v1/media/photos/'+listing.id+'/2'}/>:(isSharing ? 'Kitchen' : extraPhotos > 0 ? `+ ${extraPhotos} photos` : 'Photo')}
           </div>
         </Link>
 
@@ -222,14 +223,14 @@ export function PropertyCard({ listing }: { listing: PublicListing }) {
         </div>
 
         <div className="row gap-2" style={{ padding: '8px 16px 12px' }}>
-          <button type="button" className="btn btn-primary grow" onClick={() => setContactChannel('call')}>
+          {listing.allow_call&&<button type="button" className="btn btn-primary grow" onClick={() => setContactChannel('call')}>
             <IconPhone size={18} />
             {t.callOwner}
-          </button>
-          <button type="button" className="btn grow" onClick={() => setContactChannel('whatsapp')}>
+          </button>}
+          {listing.allow_whatsapp&&<button type="button" className="btn grow" onClick={() => setContactChannel('whatsapp')}>
             <IconWhatsApp size={18} />
             {t.whatsapp}
-          </button>
+          </button>}
         </div>
       </article>
 

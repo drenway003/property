@@ -11,6 +11,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ slug: 
   let body: { reason?: string; details?: string };
   try {
     body = await req.json();
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return NextResponse.json({ error: 'INVALID_BODY' }, { status: 422 });
   } catch {
     return NextResponse.json({ error: 'INVALID_BODY' }, { status: 422 });
   }
@@ -40,7 +41,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ slug: 
     .eq('slug', slug)
     .maybeSingle();
 
-  if (lErr) return NextResponse.json({ error: 'DB_ERROR', message: lErr.message }, { status: 503 });
+  if (lErr) return NextResponse.json({ error: 'DB_ERROR', message: 'Unable to complete the request. Please try again.' }, { status: 503 });
   if (!listing) return NextResponse.json({ error: 'LISTING_UNAVAILABLE' }, { status: 404 });
 
   const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
@@ -60,6 +61,6 @@ export async function POST(req: NextRequest, context: { params: Promise<{ slug: 
     .select('id, status')
     .single();
 
-  if (error) return NextResponse.json({ error: 'DB_ERROR', message: error.message }, { status: 400 });
+  if (error) return NextResponse.json({ error: 'DB_ERROR', message: 'Unable to complete the request. Please try again.' }, { status: 400 });
   return NextResponse.json({ report: data }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
 }

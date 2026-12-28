@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerAdminSupabaseClient, getPlatformMode, getSupabaseUrl } from '@/lib/supabase';
 import { isR2Configured } from '@/lib/r2';
 
-export async function GET() {
+export async function GET(req: Request) {
   const url = getSupabaseUrl();
   const mode = getPlatformMode();
   let supabaseReachable = false;
@@ -19,18 +19,21 @@ export async function GET() {
       supabaseReachable = true;
       if (error) {
         schemaReady = false;
-        dbError = error.message;
+        dbError = 'SCHEMA_UNAVAILABLE';
       } else {
         schemaReady = true;
         activeListings = count ?? 0;
       }
-    } catch (e) {
-      dbError = (e as Error).message;
+    } catch {
+      dbError = 'DATABASE_UNAVAILABLE';
     }
   }
 
+  const ready = schemaReady && isR2Configured();
+  const unavailable = new URL(req.url).searchParams.get('ready') === '1' && !ready;
   return NextResponse.json({
-    status: 'ok',
+    ready,
+    status: unavailable ? 'unavailable' : 'ok',
     service: 'property-book-web',
     platform_mode: mode,
     supabase: {
@@ -45,5 +48,5 @@ export async function GET() {
     },
     pwa_disabled: true,
     timestamp: new Date().toISOString(),
-  });
+  }, { status: unavailable ? 503 : 200, headers: { 'Cache-Control': 'no-store' } });
 }

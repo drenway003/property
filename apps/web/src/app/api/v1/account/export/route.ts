@@ -1,3 +1,4 @@
+import {localSandbox,sandbox} from '@/lib/sandbox';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/auth';
 import { createServerAdminSupabaseClient } from '@/lib/supabase';
@@ -8,6 +9,7 @@ export async function GET(req: NextRequest) {
   if ('response' in auth) return auth.response;
   const { user } = auth;
 
+  if(localSandbox(req))return NextResponse.json({profile:user,listings:Array.from(sandbox.listings.values()).filter(l=>l.owner_profile_id===user.id)},{headers:{'Cache-Control':'no-store','Content-Disposition':'attachment; filename="property-book-test.json"'}});
   const sb = createServerAdminSupabaseClient();
   if (!sb) {
     return NextResponse.json({ error: 'SUPABASE_NOT_CONFIGURED' }, { status: 503 });

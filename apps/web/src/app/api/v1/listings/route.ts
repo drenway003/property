@@ -1,12 +1,25 @@
+import {formRule} from '@/lib/terms';
+import {details,denied} from '@/lib/terms';
+import {controls} from '@/lib/controls';
+import {parsePost} from '@/lib/posting';
+import {localSandbox,sandbox} from '@/lib/sandbox';
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { fetchListings } from '@/lib/repository';
 import { createServerAdminSupabaseClient } from '@/lib/supabase';
 import { assertOriginSafeForCookieMutation, getAuthenticatedUser } from '@/lib/auth';
-import { IN_MEMORY_QUEUES } from '@/lib/in-memory-store';
 
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
+  const invalid = ['minPrice','maxPrice','bedrooms'].some(key => {
+    const raw = sp.get(key);
+    if (!raw) return false;
+    const value = Number(raw);
+    return !Number.isFinite(value) || value < 0 || (key === 'bedrooms' ? !Number.isSafeInteger(value) : value > Number.MAX_SAFE_INTEGER / 100);
+  });
+  if (invalid || (sp.get('maxPrice') && Number(sp.get('minPrice')) > Number(sp.get('maxPrice')))) {
+    return NextResponse.json({error:'INVALID_FILTER',message:'Check the price range and bedroom count.'},{status:422});
+  }
   const { listings, dbError } = await fetchListings({
     listingType: sp.get('type') || undefined,
     category: sp.get('category') || undefined,
@@ -23,7 +36,7 @@ export async function GET(req: NextRequest) {
 
   if (dbError) {
     return NextResponse.json(
-      { items: [], total: 0, error: dbError },
+      { items: [], total: 0, error: 'LISTINGS_UNAVAILABLE' },
       { status: 503, headers: { 'Cache-Control': 'no-store' } }
     );
   }
@@ -34,44 +47,10 @@ export async function GET(req: NextRequest) {
   );
 }
 
-// Create a draft or pending_review listing in Supabase (or in-memory stub when unconfigured)
+// Create a draft or pending_review listing in Supabase
 export async function POST(req: NextRequest) {
   const sb = createServerAdminSupabaseClient();
-  if (!sb) {
-    let body: Record<string, unknown>;
-    try {
-      body = await req.json();
-    } catch {
-      return NextResponse.json({ error: 'INVALID_BODY' }, { status: 422 });
-    }
-    const title = String(body.title || '').trim();
-    const districtId = String(body.district_id || 'kandy');
-    const priceRupees = Number(String(body.price_rupees || '0').replace(/[^\d.]/g, ''));
-    if (!title || !Number.isFinite(priceRupees) || priceRupees <= 0) {
-      return NextResponse.json({ error: 'VALIDATION_ERROR', message: 'Title and valid price are required.' }, { status: 422 });
-    }
-    const slugBase = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
-    const slug = `${slugBase}-${crypto.randomBytes(3).toString('hex')}`;
-    const publicCode = `PB-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
-    const status = body.submit === true ? 'pending_review' : 'draft';
-    const item = {
-      id: crypto.randomUUID(),
-      public_code: publicCode,
-      slug,
-      status,
-    };
-    if (status === 'pending_review') {
-      IN_MEMORY_QUEUES.listings.unshift({
-        id: item.id,
-        public_code: publicCode,
-        title,
-        district_id: districtId,
-        status,
-        created_at: new Date().toISOString(),
-      });
-    }
-    return NextResponse.json({ item }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
-  }
+  if (!sb && !localSandbox(req)) return NextResponse.json({ error: 'SUPABASE_NOT_CONFIGURED', message: 'Listing storage is unavailable. Nothing was saved.' }, { status: 503 });
 
   if (!assertOriginSafeForCookieMutation(req)) {
     return NextResponse.json({ error: 'INVALID_ORIGIN' }, { status: 403 });
@@ -88,53 +67,32 @@ export async function POST(req: NextRequest) {
   let body: Record<string, unknown>;
   try {
     body = await req.json();
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return NextResponse.json({ error: 'INVALID_BODY' }, { status: 422 });
   } catch {
     return NextResponse.json({ error: 'INVALID_BODY' }, { status: 422 });
   }
 
-  const title = String(body.title || '').trim();
-  const listingType = String(body.listing_type || 'rent');
-  const categoryId = String(body.category_id || (listingType === 'sharing' ? 'bed_space' : 'house'));
-  const districtId = String(body.district_id || 'kandy');
-  const areaLabel = String(body.public_location_label || districtId).trim();
-  const priceRupees = Number(String(body.price_rupees || '0').replace(/[^\d.]/g, ''));
+  const catalog=await controls().catch(()=>null);
+  const parsed=parsePost(body,false,catalog?.categories);
+  if(!parsed || body.submit===true) return NextResponse.json({message:'Check the category, location, price and measurements. Save a draft before sending for review.'},{status:422});
 
-  if (!title || !Number.isFinite(priceRupees) || priceRupees <= 0) {
-    return NextResponse.json({ error: 'VALIDATION_ERROR', message: 'Title and valid price are required.' }, { status: 422 });
+  if(!catalog?.districts.some(d=>d.enabled&&d.id===parsed.district_id)||!catalog.categories.some(c=>c.enabled&&c.id===parsed.category_id&&c.listing_types.includes(parsed.listing_type)))return NextResponse.json({message:'This category or district is unavailable. Refresh the posting options.'},{status:422});
+  const rule=formRule(catalog.rules,parsed.listing_type,parsed.category_id,body.answers);
+  const reason=denied(rule,sessionUser);
+  if(reason)return NextResponse.json({message:reason},{status:403});
+  try{
+    const attrs=details(parsed.listing_type,parsed.category_id,body.answers,rule,parsed.price_minor/100,Number(body.land_perches));
+    if(attrs.answers.parking==='None'&&Number(body.parking_spots)>0)throw Error('Check parking capacity.');
+    Object.assign(parsed.attributes,attrs);
+  }catch(e){return NextResponse.json({message:(e as Error).message},{status:422})}
+  const id=crypto.randomUUID();
+  const draft={...parsed,id,slug:'property-'+id,owner_profile_id:sessionUser.id,status:'draft'};
+  if(!sb){
+    const item={...draft,public_code:'TEST-'+id.slice(0,6),created_at:new Date().toISOString(),updated_at:new Date().toISOString(),currency:'LKR',sandbox:true};
+    sandbox.listings.set(id,item);
+    return NextResponse.json({item},{status:201});
   }
-
-  const ownerProfileId = sessionUser.id;
-
-  const slugBase = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
-  const slug = `${slugBase}-${crypto.randomBytes(3).toString('hex')}`;
-  const status = body.submit === true ? 'pending_review' : 'draft';
-
-  const { data, error } = await sb
-    .from('listings')
-    .insert({
-      slug,
-      owner_profile_id: ownerProfileId,
-      listing_type: listingType,
-      category_id: categoryId,
-      district_id: districtId,
-      status,
-      title,
-      description: String(body.description || ''),
-      price_minor: Math.round(priceRupees * 100),
-      price_period: listingType === 'sharing' ? 'person_month' : listingType === 'buy' ? 'total' : 'month',
-      deposit_text: body.deposit_text ? String(body.deposit_text) : null,
-      public_location_label: areaLabel,
-      sharing_subtype: listingType === 'sharing' ? String(body.sharing_subtype || 'bed_space') : null,
-      beds_total: listingType === 'sharing' && body.beds_total ? Number(body.beds_total) : null,
-      beds_available: listingType === 'sharing' && body.beds_available !== undefined ? Number(body.beds_available) : null,
-      attributes: typeof body.attributes === 'object' && body.attributes ? body.attributes : {},
-    })
-    .select('id, public_code, slug, status')
-    .single();
-
-  if (error) {
-    return NextResponse.json({ error: 'DB_ERROR', message: error.message }, { status: 400 });
-  }
-
-  return NextResponse.json({ item: data }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
+  const {data:item,error}=await sb.from('listings').insert(draft).select('id,public_code,slug,status').single();
+  if(error)return NextResponse.json({message:'Could not save this draft. Check the listing details.'},{status:422});
+  return NextResponse.json({item},{status:201,headers:{'Cache-Control':'no-store'}});
 }

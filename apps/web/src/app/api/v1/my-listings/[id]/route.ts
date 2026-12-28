@@ -1,3 +1,10 @@
+import {completeSpecs} from '@/lib/posting';
+import {formRule} from '@/lib/terms';
+import {details,denied} from '@/lib/terms';
+import {controls} from '@/lib/controls';
+import {localSandbox} from '@/lib/sandbox';
+import {isDeepStrictEqual} from 'node:util';
+import {changeTestListing} from '@/lib/test-listings';
 import { NextRequest, NextResponse } from 'next/server';
 import { assertOriginSafeForCookieMutation, requireUser } from '@/lib/auth';
 import { createServerAdminSupabaseClient } from '@/lib/supabase';
@@ -38,6 +45,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
     return NextResponse.json({ error: 'INVALID_ID', message: 'Invalid listing ID.' }, { status: 400, headers: NO_STORE });
   }
 
+  if(localSandbox(req))return changeTestListing(req,id,user);
   const sb = createServerAdminSupabaseClient();
   if (!sb) {
     return NextResponse.json({ error: 'SUPABASE_NOT_CONFIGURED' }, { status: 503, headers: NO_STORE });
@@ -46,13 +54,13 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
   const { data: existing, error: fetchErr } = await sb
     .from('listings')
     .select(
-      'id, owner_profile_id, status, listing_type, title, description, price_minor, district_id, public_location_label, property_verified, beds_total, beds_available'
+      'id, owner_profile_id, updated_at, published_revision_id, expires_at, parking_spots, furnishing, status, listing_type, category_id, bedrooms, bathrooms, floor_area_sqft, attributes, land_perches, title, description, price_minor, district_id, public_location_label, property_verified, beds_total, beds_available'
     )
     .eq('id', id)
     .maybeSingle();
 
   if (fetchErr) {
-    return NextResponse.json({ error: 'DB_ERROR', message: fetchErr.message }, { status: 503, headers: NO_STORE });
+    return NextResponse.json({ error: 'DB_ERROR', message: 'Unable to complete the request. Please try again.' }, { status: 503, headers: NO_STORE });
   }
   if (!existing || existing.status === 'removed') {
     return NextResponse.json({ error: 'NOT_FOUND', message: 'Listing not found.' }, { status: 404, headers: NO_STORE });
@@ -64,6 +72,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
   let body: Record<string, unknown>;
   try {
     body = await req.json();
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return NextResponse.json({ error: 'INVALID_BODY' }, { status: 422 });
   } catch {
     return NextResponse.json({ error: 'INVALID_BODY' }, { status: 422, headers: NO_STORE });
   }
@@ -71,6 +80,25 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
   const action = String(body.action || 'save_edit').trim();
   const nowIso = new Date().toISOString();
 
+  let terms;
+  if(action==='request_verification'){
+    if(existing.status!=='active'||existing.property_verified||Date.parse(existing.expires_at)<=Date.now())return NextResponse.json({message:'Choose an active, unverified listing.'},{status:409});
+    const attempt=await sb.from('property_verifications').insert({listing_id:id,requester_profile_id:user.id,district_id:existing.district_id,revision_id:existing.published_revision_id,evidence_types:[],minimal_note:'External property check requested'});
+    if(attempt.error)return NextResponse.json({message:attempt.error.code==='23505'?'Verification is already pending.':'Could not request verification.'},{status:attempt.error.code==='23505'?409:503});
+    return NextResponse.json({ok:true,message:'Verification requested. Staff will arrange a property check.'},{headers:NO_STORE});
+  }
+  if(!['save_edit','resume','submit_for_review','pause','mark_sold_rented','reconfirm'].includes(action))
+    return NextResponse.json({message:'Choose a valid listing action.'},{status:422});
+  if(['save_edit','resume','submit_for_review'].includes(action)){
+    if(!completeSpecs(existing.category_id,action==='save_edit'?{...existing,...body}:existing,true))return NextResponse.json({message:'Complete the required property measurements first.'},{status:422});
+    const config=await controls();
+    const rule=formRule(config.rules,existing.listing_type,existing.category_id,body.answers??existing.attributes?.answers);
+    const reason=denied(rule,user);
+    if(reason)return NextResponse.json({message:reason},{status:403});
+    try{
+      terms=details(existing.listing_type,existing.category_id,body.answers??existing.attributes?.answers,rule,Number(body.price_rupees??existing.price_minor/100),Number(body.land_perches??existing.land_perches));
+    }catch(e){return NextResponse.json({message:(e as Error).message},{status:422})}
+  }
   // Status control actions (no direct self-approval of draft/rejected/suspended listings!)
   if (action === 'pause') {
     if (!['active', 'pending_review'].includes(existing.status)) {
@@ -83,7 +111,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
       .eq('owner_profile_id', user.id)
       .select('id, status, updated_at')
       .single();
-    if (error) return NextResponse.json({ error: 'DB_ERROR', message: error.message }, { status: 500, headers: NO_STORE });
+    if (error) return listingFailure(error);
     await sb.from('audit_logs').insert({
       actor_profile_id: user.id,
       action: 'listing.owner_paused',
@@ -107,7 +135,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
       .eq('owner_profile_id', user.id)
       .select('id, status, updated_at')
       .single();
-    if (error) return NextResponse.json({ error: 'DB_ERROR', message: error.message }, { status: 500, headers: NO_STORE });
+    if (error) return listingFailure(error);
     await sb.from('audit_logs').insert({
       actor_profile_id: user.id,
       action: 'listing.owner_resumed',
@@ -131,7 +159,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
       .eq('owner_profile_id', user.id)
       .select('id, status, updated_at')
       .single();
-    if (error) return NextResponse.json({ error: 'DB_ERROR', message: error.message }, { status: 500, headers: NO_STORE });
+    if (error) return listingFailure(error);
     await sb.from('audit_logs').insert({
       actor_profile_id: user.id,
       action: 'listing.owner_sold_rented',
@@ -155,7 +183,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
       .eq('owner_profile_id', user.id)
       .select('id, status, updated_at')
       .single();
-    if (error) return NextResponse.json({ error: 'DB_ERROR', message: error.message }, { status: 500, headers: NO_STORE });
+    if (error) return listingFailure(error);
     await sb.from('audit_logs').insert({
       actor_profile_id: user.id,
       action: 'listing.owner_submitted',
@@ -179,7 +207,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
       .eq('owner_profile_id', user.id)
       .select('id, status, confirmed_at, updated_at')
       .single();
-    if (error) return NextResponse.json({ error: 'DB_ERROR', message: error.message }, { status: 500, headers: NO_STORE });
+    if (error) return listingFailure(error);
     return NextResponse.json({ ok: true, item: updated }, { headers: NO_STORE });
   }
 
@@ -189,7 +217,8 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
   }
 
   const patch: Record<string, unknown> = { updated_at: nowIso };
-  let isMaterialEdit = false;
+  if(terms)patch.attributes={...existing.attributes,...terms};
+  let isMaterialEdit = !isDeepStrictEqual(terms?.answers??{},existing.attributes?.answers??{});
 
   if (body.title !== undefined) {
     const title = String(body.title).trim();
@@ -207,7 +236,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
   }
 
   if (body.price_rupees !== undefined) {
-    const priceRupees = Number(String(body.price_rupees).replace(/[^\d.]/g, ''));
+    const priceRupees = Number(body.price_rupees);
     if (!Number.isFinite(priceRupees) || priceRupees <= 0 || priceRupees > 100_000_000_000) {
       return NextResponse.json({ error: 'INVALID_PRICE', message: 'Enter a valid price in LKR.' }, { status: 422, headers: NO_STORE });
     }
@@ -273,11 +302,19 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
 
   // Material edits on an active listing require re-review and clear stale property verification.
   let sentForReview = false;
+  if (['bedrooms','bathrooms','land_perches','floor_area_sqft','parking_spots','furnishing','beds_total'].some(key=>key in patch && patch[key]!==Reflect.get(existing,key))) isMaterialEdit=true;
   if (isMaterialEdit && existing.status === 'active') {
-    patch.status = 'pending_review';
-    patch.property_verified = false;
-    patch.property_verified_at = null;
-    sentForReview = true;
+    const last=await sb.from('listing_revisions').select('revision_number,review_status,snapshot')
+      .eq('listing_id',id).order('revision_number',{ascending:false}).limit(1).maybeSingle();
+    if(last.error)return NextResponse.json({message:'Review history unavailable.'},{status:503});
+    if(last.data?.review_status==='pending' && last.data.snapshot?.base===existing.updated_at)
+      return NextResponse.json({message:'Your changes are already awaiting review.'},{status:409});
+    const result=await sb.from('listing_revisions').insert({
+      listing_id:id,revision_number:(last.data?.revision_number||0)+1,
+      snapshot:{base:existing.updated_at,patch},submitted_by:user.id,submitted_at:nowIso,review_status:'pending'
+    });
+    if(result.error)return NextResponse.json({message:'Could not send changes. Refresh your listings.'},{status:result.error.code==='23505'?409:503});
+    return NextResponse.json({ok:true,sent_for_review:true,message:'Changes sent for review. The previous version stays live.'},{headers:NO_STORE});
   } else if (body.submit_for_review === true && ['draft', 'rejected', 'expired'].includes(existing.status)) {
     patch.status = 'pending_review';
     patch.rejection_reason = null;
@@ -295,7 +332,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
     .single();
 
   if (updErr) {
-    return NextResponse.json({ error: 'DB_ERROR', message: updErr.message }, { status: 500, headers: NO_STORE });
+    return listingFailure(updErr);
   }
 
   await sb.from('audit_logs').insert({
@@ -334,6 +371,7 @@ export async function DELETE(req: NextRequest, context: { params: Promise<{ id: 
     return NextResponse.json({ error: 'INVALID_ID', message: 'Invalid listing ID.' }, { status: 400, headers: NO_STORE });
   }
 
+  if(localSandbox(req))return changeTestListing(req,id,user);
   const sb = createServerAdminSupabaseClient();
   if (!sb) {
     return NextResponse.json({ error: 'SUPABASE_NOT_CONFIGURED' }, { status: 503, headers: NO_STORE });
@@ -359,7 +397,7 @@ export async function DELETE(req: NextRequest, context: { params: Promise<{ id: 
     .eq('owner_profile_id', user.id);
 
   if (error) {
-    return NextResponse.json({ error: 'DB_ERROR', message: error.message }, { status: 500, headers: NO_STORE });
+    return listingFailure(error);
   }
 
   await sb.from('audit_logs').insert({
@@ -373,4 +411,10 @@ export async function DELETE(req: NextRequest, context: { params: Promise<{ id: 
   });
 
   return NextResponse.json({ ok: true }, { headers: NO_STORE });
+}
+
+function listingFailure(error:{message:string;code:string}){
+ const known=['You have reached your listing limit.','Identity review required','Add 3 to 15 processed photos','Category or district unavailable'];
+ const blocked=error.code==='P0001'&&known.includes(error.message);
+ return NextResponse.json({error:blocked?'POSTING_REQUIREMENT':'UPDATE_FAILED',message:blocked?error.message:'Could not update this listing. Check its details and try again.'},{status:blocked?422:error.code==='23514'?422:500,headers:NO_STORE});
 }

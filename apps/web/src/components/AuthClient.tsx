@@ -1,5 +1,8 @@
 'use client';
+import {LocalLabel} from '@/components/LocalLabel';
 
+import {Recovery} from './AccountTools';
+import {Challenge} from './Challenge';
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -14,18 +17,16 @@ export function AuthClient() {
   const nextPath =
     nextRaw &&
     nextRaw.startsWith('/') &&
-    !nextRaw.startsWith('//') &&
+    !nextRaw.includes('\\') && !nextRaw.startsWith('//') &&
     !blockedStaffPrefixes.some((p) => nextRaw === p || nextRaw.startsWith(`${p}/`))
       ? nextRaw
       : '/profile';
 
   const { locale, setLocale, setSession, showToast } = useAppState();
   const [mode, setMode] = useState<'login' | 'signup'>(searchParams.get('mode') === 'signup' ? 'signup' : 'login');
-  const [loginMethod, setLoginMethod] = useState<'otp' | 'password'>('otp');
   const [step, setStep] = useState<'details' | 'otp'>('details');
 
   const [identifier, setIdentifier] = useState('');
-  const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [consentTerms, setConsentTerms] = useState(false);
@@ -33,6 +34,9 @@ export function AuthClient() {
 
   const [otpInput, setOtpInput] = useState('');
   const [sandboxOtp, setSandboxOtp] = useState<string | null>(null);
+  const [challenge,setChallenge]=useState('');
+  const [attempt,resetChallenge]=useState(0);
+
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -68,7 +72,7 @@ export function AuthClient() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'PropertyBook' },
         credentials: 'same-origin',
-        body: JSON.stringify({
+        body: JSON.stringify({turnstile_token:challenge,
           phone: identifier,
           purpose: mode === 'signup' ? 'signup' : 'login',
         }),
@@ -78,6 +82,7 @@ export function AuthClient() {
         setError(data.message || 'Could not generate OTP.');
         return;
       }
+      setOtpInput('');
       setStep('otp');
       setInfo(data.message || 'Enter the 6-digit verification code.');
       if (data.sandbox_otp) {
@@ -86,7 +91,7 @@ export function AuthClient() {
     } catch {
       setError('Network error. Please try again.');
     } finally {
-      setBusy(false);
+      setChallenge('');resetChallenge(n=>n+1);setBusy(false);
     }
   };
 
@@ -104,7 +109,7 @@ export function AuthClient() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'PropertyBook' },
         credentials: 'same-origin',
-        body: JSON.stringify({
+        body: JSON.stringify({turnstile_token:challenge,
           phone: identifier,
           code: otpInput.trim(),
           purpose: mode === 'signup' ? 'signup' : 'login',
@@ -134,34 +139,7 @@ export function AuthClient() {
     } catch {
       setError('Network error. Please try again.');
     } finally {
-      setBusy(false);
-    }
-  };
-
-  const handlePasswordLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setInfo(null);
-    setBusy(true);
-    try {
-      const res = await fetch('/api/v1/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'PropertyBook' },
-        credentials: 'same-origin',
-        body: JSON.stringify({ identifier, password }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.message || 'Invalid phone/email or password.');
-        return;
-      }
-      setSession(data.user, data.access_token || null);
-      showToast('Signed in');
-      router.push(nextPath);
-    } catch {
-      setError('Network error. Please try again.');
-    } finally {
-      setBusy(false);
+      setChallenge('');resetChallenge(n=>n+1);setBusy(false);
     }
   };
 
@@ -174,56 +152,38 @@ export function AuthClient() {
         <span className="grow bold">{mode === 'login' ? 'Log in' : 'Create account'}</span>
       </header>
 
-      <main className="pb-narrow page-pad col gap-4">
+      <main className="pb-narrow page-pad col gap-4"><Challenge key={attempt} onCode={setChallenge}/>
         <div className="seg" role="group" aria-label="Authentication mode">
           <button
             type="button"
             className={`seg-item ${mode === 'login' ? 'on' : ''}`}
             onClick={() => { setMode('login'); resetFeedback(); }}
           >
-            Log in
+            <LocalLabel text={"Log in"}/>
           </button>
           <button
             type="button"
             className={`seg-item ${mode === 'signup' ? 'on' : ''}`}
             onClick={() => { setMode('signup'); resetFeedback(); }}
           >
-            Create account
+            <LocalLabel text={"Create account"}/>
           </button>
         </div>
 
         <div className="notice notice-info">
-          <span>One account for buyers, tenants, owners, and businesses. No NIC or DOB required to sign up.</span>
+          <span>Use test details in the sandbox. One account for buyers, tenants, owners, and businesses.</span>
         </div>
 
-        {mode === 'login' && (
-          <div className="row gap-2">
-            <button
-              type="button"
-              className={`chip ${loginMethod === 'otp' ? 'on' : ''}`}
-              onClick={() => { setLoginMethod('otp'); resetFeedback(); }}
-            >
-              Mobile OTP
-            </button>
-            <button
-              type="button"
-              className={`chip ${loginMethod === 'password' ? 'on' : ''}`}
-              onClick={() => { setLoginMethod('password'); resetFeedback(); }}
-            >
-              Mobile &amp; password
-            </button>
-          </div>
-        )}
 
-        {step === 'otp' && (mode === 'signup' || loginMethod === 'otp') ? (
+        {step === 'otp' ? (
           <form className="card pad col gap-4" onSubmit={verifyOtp}>
-            <h1 className="md bold">Enter 6-digit one-time OTP</h1>
+            <h1 className="md bold"><LocalLabel text={"Enter 6-digit one-time OTP"}/></h1>
 
             {sandboxOtp && (
               <div className="notice notice-success col gap-2" role="status">
                 <div className="row between" style={{ width: '100%' }}>
                   <span>
-                    <strong>Test OTP (temporary preview):</strong>{' '}
+                    <strong>Sandbox code (no SMS sent):</strong>{' '}
                     <span className="lg bold" style={{ letterSpacing: '0.18em' }}>{sandboxOtp}</span>
                   </span>
                   <button
@@ -231,7 +191,7 @@ export function AuthClient() {
                     className="btn btn-sm"
                     onClick={() => setOtpInput(sandboxOtp)}
                   >
-                    Fill code
+                    <LocalLabel text={"Fill code"}/>
                   </button>
                 </div>
                 <span className="xs muted">
@@ -241,7 +201,7 @@ export function AuthClient() {
             )}
 
             <label className="col gap-1">
-              <span className="field-label">Re-enter 6-digit OTP</span>
+              <span className="field-label"><LocalLabel text={"Enter the six-digit code"}/></span>
               <input
                 className="input"
                 inputMode="numeric"
@@ -259,47 +219,18 @@ export function AuthClient() {
             {info && !sandboxOtp && <div className="notice notice-info" role="status">{info}</div>}
 
             <button type="submit" disabled={busy} className="btn btn-primary btn-block">
-              {busy ? 'Verifying...' : mode === 'signup' ? 'Verify OTP & create account' : 'Verify OTP & log in'}
+              {busy ? 'Verifying...' : mode === 'signup' ? <LocalLabel text={"Verify OTP & create account"}/> : <LocalLabel text={"Verify OTP & log in"}/>}
             </button>
 
+            <button type="button" className="btn btn-block" disabled={busy} onClick={requestOtp}><LocalLabel text={"Resend code after 60 seconds"}/></button>
             <button type="button" className="btn btn-block" disabled={busy} onClick={() => setStep('details')}>
-              Change number / go back
-            </button>
-          </form>
-        ) : mode === 'login' && loginMethod === 'password' ? (
-          <form className="card pad col gap-4" onSubmit={handlePasswordLogin}>
-            <label className="col gap-1">
-              <span className="field-label">Sri Lankan mobile number</span>
-              <input
-                className="input"
-                type="tel"
-                placeholder="077 123 4567"
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                required
-              />
-            </label>
-            <label className="col gap-1">
-              <span className="field-label">Password</span>
-              <input
-                className="input"
-                type="password"
-                autoComplete="current-password"
-                placeholder="••••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
-            </label>
-            {error && <div className="notice notice-danger" role="alert">{error}</div>}
-            <button type="submit" disabled={busy} className="btn btn-primary btn-block">
-              {busy ? 'Signing in...' : 'Log in'}
+              <LocalLabel text={"Change number"}/>
             </button>
           </form>
         ) : (
           <form className="card pad col gap-4" onSubmit={requestOtp}>
             <div className="col gap-2">
-              <span className="field-label">Preferred language</span>
+              <span className="field-label"><LocalLabel text={"Preferred language"}/></span>
               <div className="row gap-2">
                 {(['en', 'si', 'ta'] as const).map((l) => (
                   <button key={l} type="button" className={`chip ${locale === l ? 'on' : ''}`} onClick={() => setLocale(l)}>
@@ -311,13 +242,13 @@ export function AuthClient() {
 
             {mode === 'signup' && (
               <label className="col gap-1">
-                <span className="field-label">Full name</span>
+                <span className="field-label"><LocalLabel text={"Full name"}/></span>
                 <input className="input" placeholder="e.g. Amal Perera" value={name} onChange={(e) => setName(e.target.value)} required />
               </label>
             )}
 
             <label className="col gap-1">
-              <span className="field-label">Sri Lankan mobile number</span>
+              <span className="field-label"><LocalLabel text={"Sri Lankan mobile number"}/></span>
               <input
                 className="input"
                 type="tel"
@@ -331,20 +262,20 @@ export function AuthClient() {
             {mode === 'signup' && (
               <>
                 <label className="col gap-1">
-                  <span className="field-label">Email (optional)</span>
+                  <span className="field-label"><LocalLabel text={"Email (optional)"}/></span>
                   <input className="input" type="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
                 </label>
 
                 <label className="check">
                   <input type="checkbox" checked={consentTerms} onChange={(e) => setConsentTerms(e.target.checked)} className="sr-only" />
                   <span className={`check-box ${consentTerms ? 'on' : ''}`}>{consentTerms && <IconCheck size={12} />}</span>
-                  <span className="xs">I accept the Privacy Notice and Terms of Use.</span>
+                  <span className="xs"><LocalLabel text={"I accept the Privacy Notice and Terms of Use."}/></span>
                 </label>
 
                 <label className="check">
                   <input type="checkbox" checked={consentMarketing} onChange={(e) => setConsentMarketing(e.target.checked)} className="sr-only" />
                   <span className={`check-box ${consentMarketing ? 'on' : ''}`}>{consentMarketing && <IconCheck size={12} />}</span>
-                  <span className="xs">Send me optional property news and offers (unchecked by default).</span>
+                  <span className="xs"><LocalLabel text={"Send me optional property news and offers (unchecked by default)."}/></span>
                 </label>
               </>
             )}
@@ -353,15 +284,15 @@ export function AuthClient() {
             {info && <div className="notice notice-info" role="status">{info}</div>}
 
             <button type="submit" disabled={busy} className="btn btn-primary btn-block">
-              {busy ? 'Generating OTP...' : 'Send 6-digit OTP'}
+              {busy ? 'Generating OTP...' : <LocalLabel text={"Send 6-digit OTP"}/>}
             </button>
           </form>
         )}
 
         <p className="xs muted" style={{ textAlign: 'center' }}>
-          Want to browse first? <Link href="/" className="bold" style={{ color: 'var(--c-primary)' }}>Continue as guest</Link> — always free.
+          <LocalLabel text={"Want to browse first?"}/> <Link href="/" className="bold" style={{ color: 'var(--c-primary)' }}><LocalLabel text={"Continue as guest"}/></Link> — always free.
         </p>
-      </main>
+      <Recovery/></main>
     </div>
   );
 }

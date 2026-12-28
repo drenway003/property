@@ -1,3 +1,4 @@
+import {localSandbox,sandbox} from '@/lib/sandbox';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireStaff } from '@/lib/auth';
 import { createServerAdminSupabaseClient } from '@/lib/supabase';
@@ -13,6 +14,7 @@ export async function GET(req: NextRequest) {
   if ('response' in auth) return auth.response;
   const { user } = auth;
 
+  if(localSandbox(req))return NextResponse.json({logs:sandbox.audit.filter(a=>user.staff_role==="super_admin"||a.actor_staff_id===user.id)},{headers:NO_STORE});
   const sb = createServerAdminSupabaseClient();
   if (!sb) return NextResponse.json({ error: 'SUPABASE_NOT_CONFIGURED' }, { status: 503, headers: NO_STORE });
 
@@ -27,7 +29,7 @@ export async function GET(req: NextRequest) {
   }
 
   const { data, error } = await q;
-  if (error) return NextResponse.json({ error: 'DB_ERROR', message: error.message }, { status: 500, headers: NO_STORE });
+  if (error) return NextResponse.json({ error: 'DB_ERROR', message: 'Unable to complete the request. Please try again.' }, { status: 500, headers: NO_STORE });
 
   return NextResponse.json({ logs: data || [] }, { headers: NO_STORE });
 }

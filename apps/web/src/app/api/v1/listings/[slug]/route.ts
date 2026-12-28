@@ -5,7 +5,7 @@ export async function GET(_req: NextRequest, context: { params: Promise<{ slug: 
   const { slug } = await context.params;
   const { listing, dbError } = await fetchListingBySlug(slug);
   if (dbError) {
-    return NextResponse.json({ error: 'DB_ERROR', message: dbError }, { status: 503 });
+    return NextResponse.json({ error: 'DB_ERROR', message: 'Could not load listing.' }, { status: 503 });
   }
   if (!listing) {
     return NextResponse.json({ error: 'LISTING_UNAVAILABLE', message: 'Listing not found or unavailable.' }, { status: 404 });

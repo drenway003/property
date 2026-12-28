@@ -1,3 +1,4 @@
+import {localSandbox,sandbox} from '@/lib/sandbox';
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { normalizeSriLankanPhone } from '@property-book/contracts';
@@ -25,13 +26,14 @@ export async function POST(req: NextRequest) {
   }
 
   const ip = getClientIp(req);
-  if (!checkRateLimit(`delete:ip:${ip}`, 5, 60 * 60_000).allowed) {
+  if (!(await checkRateLimit(`delete:ip:${ip}`, 5, 60 * 60_000)).allowed) {
     return NextResponse.json({ error: 'RATE_LIMITED', message: 'Too many requests. Please try again later.' }, { status: 429, headers: NO_STORE });
   }
 
   let body: { phone?: string; confirm?: string; reason?: string; source?: string; otp?: string };
   try {
     body = await req.json();
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return NextResponse.json({ error: 'INVALID_BODY' }, { status: 422 });
   } catch {
     return NextResponse.json({ error: 'INVALID_BODY' }, { status: 422, headers: NO_STORE });
   }
@@ -43,6 +45,22 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  if(localSandbox(req)){
+    const account=await getAuthenticatedUser(req);
+    if(!account)return NextResponse.json({error:'AUTH_REQUIRED',message:'Sign in to delete a local test account.'},{status:401});
+    const receipt_code='DEL-'+crypto.randomUUID().replaceAll('-','').slice(0,12).toUpperCase();
+    const time=new Date().toISOString();
+    sandbox.users.delete(account.phone_e164);sandbox.library.delete(account.id);
+    for(const [id,t] of sandbox.tickets)if(t.profile_id===account.id)sandbox.tickets.delete(id);
+    for(const [key,s] of sandbox.sessions)if(s.user.id===account.id)sandbox.sessions.delete(key);
+    for(const [id,row] of sandbox.listings)if(row.owner_profile_id===account.id){sandbox.listings.delete(id);sandbox.images.delete(id)}
+    for(const [digest,id] of sandbox.claims)if(id===account.id)sandbox.claims.delete(digest);
+    sandbox.requests.delete('identity'+account.id);sandbox.requests.delete('business'+account.id);
+    sandbox.receipts.set(receipt_code,{receipt_code,status:'completed',created_at:time,completed_at:time,due_at:time,source:'in_app'});
+    const response=NextResponse.json({receipt_code,due_at:time,message:'Local test account deleted.',steps:[{name:'Local profile, sessions and listings removed',status:'completed'}]},{headers:NO_STORE});
+    clearSessionCookies(response,req);
+    return response;
+  }
   const sb = createServerAdminSupabaseClient();
   if (!sb) {
     return NextResponse.json({ error: 'SUPABASE_NOT_CONFIGURED' }, { status: 503, headers: NO_STORE });
@@ -73,11 +91,10 @@ export async function POST(req: NextRequest) {
         status: row.status,
         source: 'in_app',
         due_at: row.due_at,
-        target_sla_days: 30,
         steps: [
           { name: 'Account marked deletion in progress & sessions revoked', status: 'completed' },
           { name: 'Public listings & business profile unpublished', status: 'completed' },
-          { name: 'Media, identity data & backups queued for purge worker', status: 'pending' },
+          { name: 'Media and profile deletion pending. Backup handling requires separate review.', status: 'pending' },
         ],
       },
       { headers: NO_STORE }
@@ -117,8 +134,9 @@ export async function POST(req: NextRequest) {
   // Record a verified deletion request (neutral message avoids enumerating phone existence)
   const receipt = 'DEL-' + crypto.randomBytes(4).toString('hex').toUpperCase();
   const dueAt = new Date(Date.now() + 30 * 86400_000).toISOString();
-  const { data: matchedProfile } = await sb.from('profiles').select('id').eq('phone_e164', norm.e164).maybeSingle();
+  const { data: matchedProfile,error:lookupFailed } = await sb.from('profiles').select('id').eq('phone_e164', norm.e164).maybeSingle();
 
+  if(lookupFailed)return NextResponse.json({error:"UNAVAILABLE"},{status:503,headers:NO_STORE});
   if (matchedProfile?.id && !(await isStaffProfileId(sb, matchedProfile.id))) {
     const { data: rpcData } = await sb.rpc('initiate_account_deletion', {
       p_profile_id: matchedProfile.id,
@@ -134,7 +152,7 @@ export async function POST(req: NextRequest) {
           status: row.status,
           source: 'web_public',
           due_at: row.due_at,
-          target_sla_days: 30,
+
           message: 'If an account matches this number, your deletion request has been verified and queued.',
           steps: [
             { name: 'Deletion request received', status: 'completed' },
@@ -145,9 +163,10 @@ export async function POST(req: NextRequest) {
         { status: 202, headers: NO_STORE }
       );
     }
+    return NextResponse.json({error:"UNAVAILABLE"},{status:503,headers:NO_STORE});
   }
 
-  await sb.from('deletion_requests').insert({
+  const received=await sb.from('deletion_requests').insert({
     receipt_code: receipt,
     source: 'web_public',
     optional_reason: body.reason?.slice(0, 500) || null,
@@ -155,6 +174,7 @@ export async function POST(req: NextRequest) {
     due_at: dueAt,
   });
 
+  if(received.error)return NextResponse.json({error:"UNAVAILABLE"},{status:503,headers:NO_STORE});
   // Neutral message so we never leak whether a phone number has an account
   return NextResponse.json(
     {
@@ -162,7 +182,6 @@ export async function POST(req: NextRequest) {
       status: 'received',
       source: 'web_public',
       due_at: dueAt,
-      target_sla_days: 30,
       message: 'If an account matches this number, your deletion request has been verified and queued.',
       steps: [
         { name: 'Deletion request received', status: 'completed' },

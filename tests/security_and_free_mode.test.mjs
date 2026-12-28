@@ -37,8 +37,8 @@ test('Auth cookies use SameSite=Lax and publishable-key client for sign-in', () 
   assert.match(authLib, /sameSite:\s*'lax'/);
   assert.equal(/partitioned:\s*true/.test(authLib), false);
 
-  const loginRoute = fs.readFileSync(path.join(root, 'apps/web/src/app/api/v1/auth/login/route.ts'), 'utf8');
-  assert.match(loginRoute, /createPublicSupabaseClient\(/);
+  const loginRoute = fs.readFileSync(path.join(root, 'apps/web/src/app/api/v1/auth/otp/request/route.ts'), 'utf8');
+  assert.match(fs.readFileSync(path.join(root,'apps/web/src/app/api/v1/auth/otp/verify/route.ts'),'utf8'), /createPublicSupabaseClient\(/);
   assert.match(loginRoute, /verifyTurnstileToken\(/);
   assert.match(loginRoute, /checkRateLimit\(/);
 });
@@ -114,7 +114,8 @@ test('Customer and staff sessions, auth APIs, and UI are strictly separated', ()
   assert.match(staffLogin, /PORTAL_MISMATCH/);
 
   const customerLogin = fs.readFileSync(path.join(root, 'apps/web/src/app/api/v1/auth/login/route.ts'), 'utf8');
-  assert.match(customerLogin, /if \(user\.staff_role\)/);
+  assert.match(customerLogin, /OTP_REQUIRED/);
+  assert.doesNotMatch(customerLogin, /signInWithPassword/);
 
   const otpReq = fs.readFileSync(path.join(root, 'apps/web/src/app/api/v1/auth/otp/request/route.ts'), 'utf8');
   assert.match(otpReq, /isStaffPhone/);

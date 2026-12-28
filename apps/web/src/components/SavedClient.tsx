@@ -1,4 +1,5 @@
 'use client';
+import {LocalLabel} from '@/components/LocalLabel';
 
 import React from 'react';
 import Link from 'next/link';
@@ -31,7 +32,7 @@ export function SavedClient({ allListings }: { allListings: PublicListing[] }) {
             <h2 className="md bold">No saved properties yet</h2>
             <p className="sm muted">Tap Save on any listing in Colombo or Kandy to keep track of it here.</p>
             <Link href="/" className="btn btn-primary">
-              Browse listings
+              <LocalLabel text={"Browse listings"}/>
             </Link>
           </div>
         ) : (

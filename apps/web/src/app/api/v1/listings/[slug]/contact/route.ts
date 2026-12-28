@@ -1,3 +1,5 @@
+import {activeTestListings} from '@/lib/local-feed';
+import {sandbox} from '@/lib/sandbox';
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerAdminSupabaseClient } from '@/lib/supabase';
@@ -22,6 +24,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ slug: 
   let channel: 'call' | 'whatsapp' = 'call';
   try {
     const body = await req.json();
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return NextResponse.json({ error: 'INVALID_BODY' }, { status: 422 });
     if (body?.channel === 'whatsapp' || body?.channel === 'call') channel = body.channel;
   } catch {
     // default call
@@ -29,9 +32,10 @@ export async function POST(req: NextRequest, context: { params: Promise<{ slug: 
 
   const sb = createServerAdminSupabaseClient();
   if (!sb) {
-    const listing = IN_MEMORY_LISTINGS.find((l) => l.slug === slug);
+    const listing = [...activeTestListings(),...IN_MEMORY_LISTINGS].find((l) => l.slug === slug);
     if (!listing) return NextResponse.json({ error: 'LISTING_UNAVAILABLE' }, { status: 404 });
-    const owner = IN_MEMORY_PROFILES.find((p) => p.public_slug === listing.advertiser_slug);
+    const owner = [...sandbox.users.values(),...IN_MEMORY_PROFILES].find((p) => p.public_slug === listing.advertiser_slug);
+    if(!(channel==='call'?listing.allow_call:listing.allow_whatsapp))return NextResponse.json({error:'CONTACT_UNAVAILABLE'},{status:404});
     if (!owner?.phone_e164) {
       return NextResponse.json({ error: 'CONTACT_UNAVAILABLE', message: 'Advertiser contact is not available.' }, { status: 404 });
     }
@@ -41,8 +45,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ slug: 
       {
         channel,
         phone_display: owner.phone_e164,
-        tel_href: `tel:${owner.phone_e164}`,
-        whatsapp_href: `https://wa.me/${cleanDigits}`,
+        tel_href: listing.allow_call ? `tel:${owner.phone_e164}`:null,
+        whatsapp_href: listing.allow_whatsapp ? `https://wa.me/${cleanDigits}`:null,
         default_message: `Hello ${owner.display_name}, I saw your listing "${listing.title}" on Property Book. Is it still available? ${safeShareUrl}`,
         safety_notice: 'Never pay money before you have visited the property and met the owner.',
       },
@@ -54,18 +58,21 @@ export async function POST(req: NextRequest, context: { params: Promise<{ slug: 
     .from('listings')
     .select('id, slug, title, status, allow_call, allow_whatsapp, owner_profile_id')
     .eq('slug', slug)
-    .eq('status', 'active')
+    .eq('status','active').or('expires_at.is.null,expires_at.gt.'+new Date().toISOString())
     .maybeSingle();
 
-  if (error) return NextResponse.json({ error: 'DB_ERROR', message: error.message }, { status: 503 });
+  if (error) return NextResponse.json({ error: 'DB_ERROR', message: 'Unable to complete the request. Please try again.' }, { status: 503 });
   if (!listing) return NextResponse.json({ error: 'LISTING_UNAVAILABLE' }, { status: 404 });
 
   const { data: owner } = await sb
     .from('profiles')
-    .select('display_name, phone_e164')
+    .select('display_name, phone_e164, contact_visibility').eq('account_state','active')
     .eq('id', listing.owner_profile_id)
     .maybeSingle();
 
+  listing.allow_call=listing.allow_call&&owner?.contact_visibility?.call!==false;
+  listing.allow_whatsapp=listing.allow_whatsapp&&owner?.contact_visibility?.whatsapp!==false;
+  if(!(channel==='call'?listing.allow_call:listing.allow_whatsapp))return NextResponse.json({error:'CONTACT_UNAVAILABLE'},{status:404});
   if (!owner?.phone_e164) {
     return NextResponse.json({ error: 'CONTACT_UNAVAILABLE', message: 'Advertiser contact is not available.' }, { status: 404 });
   }
@@ -81,8 +88,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ slug: 
     {
       channel,
       phone_display: owner.phone_e164,
-      tel_href: `tel:${owner.phone_e164}`,
-      whatsapp_href: `https://wa.me/${cleanDigits}`,
+      tel_href: listing.allow_call ? `tel:${owner.phone_e164}`:null,
+      whatsapp_href: listing.allow_whatsapp ? `https://wa.me/${cleanDigits}`:null,
       default_message: `Hello ${owner.display_name}, I saw your listing "${listing.title}" on Property Book. Is it still available? ${safeShareUrl}`,
       safety_notice: 'Never pay money before you have visited the property and met the owner.',
     },

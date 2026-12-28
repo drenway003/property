@@ -1,5 +1,8 @@
 'use client';
+import {LocalLabel} from '@/components/LocalLabel';
 
+import {AreaMap} from './AreaPin';
+import {Summary} from './Terms';
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { formatLkrPrice, relativeTimeLabel, type PublicListing } from '@property-book/contracts';
@@ -29,6 +32,12 @@ function getInitials(name: string) {
 
 export function ListingDetailClient({ listing }: { listing: PublicListing }) {
   const { user, t, savedIds, toggleSaved, followedSlugs, toggleFollow, showToast } = useAppState();
+  React.useEffect(()=>{
+    const timer=setTimeout(()=>{
+      if(document.visibilityState==='visible')void fetch('/api/v1/listings/'+encodeURIComponent(listing.slug)+'/view',{method:'POST',headers:{'X-Requested-With':'PropertyBook'}}).catch(()=>{});
+    },1200);
+    return ()=>clearTimeout(timer);
+  },[listing.slug]);
   const [contactChannel, setContactChannel] = useState<'call' | 'whatsapp' | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
@@ -37,12 +46,13 @@ export function ListingDetailClient({ listing }: { listing: PublicListing }) {
   const isSaved = savedIds.includes(listing.id);
   const isFollowed = followedSlugs.includes(listing.advertiser_slug);
   const isOwner = Boolean(user && user.public_slug === listing.advertiser_slug);
+  const [photoIndex,setPhotoIndex]=useState(0);
   const photoCount = listing.attributes?.photo_count ?? 4;
   const priceSuffix =
-    listing.price_period === 'month'
+    listing.price_period === 'lease_total'?'total lease':listing.price_period === 'month'
       ? '/ month'
       : listing.price_period === 'person_month'
-        ? '/ person / month'
+        ? (listing.attributes?.summary?.['Sharing price basis']==='Per room'?'/ room / month':'/ person / month')
         : listing.price_period === 'perch'
           ? '/ perch'
           : '';
@@ -93,18 +103,22 @@ export function ListingDetailClient({ listing }: { listing: PublicListing }) {
       </header>
 
       <main className="pb-detail-shell col" style={{ flex: 1 }}>
-        <div className="photo" style={{ width: '100%', height: 260 }}>
+        {(listing.attributes?.processed_photos||listing.public_code.startsWith('TEST-'))?<div className="col gap-2">
+          <img className="pb-detail-image" alt={listing.title} src={'/api/v1/media/photos/'+listing.id+'/'+photoIndex}/>
+          <div className="chip-scroll">{Array.from({length:photoCount},(_,i)=><button className={'chip '+(i===photoIndex?'on':'')} key={i} onClick={()=>setPhotoIndex(i)}><LocalLabel text={"Photo"}/> {i+1}</button>)}</div>
+        </div>:<>        <div className="photo" style={{ width: '100%', height: 260 }}>
           Photo 1 of {photoCount}
         </div>
         <div className="row" style={{ gap: 2, background: 'var(--c-surface)' }}>
-          <div className="photo b" style={{ flex: 1, height: 64 }}>Photo</div>
-          <div className="photo c" style={{ flex: 1, height: 64 }}>Photo</div>
-          <div className="photo b" style={{ flex: 1, height: 64 }}>Photo</div>
+          <div className="photo b" style={{ flex: 1, height: 64 }}><LocalLabel text={"Photo"}/></div>
+          <div className="photo c" style={{ flex: 1, height: 64 }}><LocalLabel text={"Photo"}/></div>
+          <div className="photo b" style={{ flex: 1, height: 64 }}><LocalLabel text={"Photo"}/></div>
           <div className="photo c" style={{ flex: 1, height: 64 }}>
             {photoCount > 4 ? `+ ${photoCount - 4}` : 'Photo'}
           </div>
         </div>
 
+        </>}
         <section className="col gap-3" style={{ background: 'var(--c-surface)', padding: 16, borderBottom: '1px solid var(--c-border)' }}>
           <div className="row gap-3 wrap">
             <span className="tag tag-type">{typeTag}</span>
@@ -116,7 +130,7 @@ export function ListingDetailClient({ listing }: { listing: PublicListing }) {
             )}
             {listing.listing_type === 'sharing' && listing.beds_available !== null && listing.beds_total !== null && (
               <span className="tag tag-active">
-                {listing.beds_available} bed left of {listing.beds_total}
+                {listing.beds_available===0?'Fully occupied':listing.beds_available+' of '+listing.beds_total+' beds available'}
               </span>
             )}
           </div>
@@ -165,7 +179,8 @@ export function ListingDetailClient({ listing }: { listing: PublicListing }) {
                 </span>
               </div>
             )}
-            {listing.deposit_text && (
+            <Summary data={listing.attributes?.summary}/>{listing.attributes?.summary?.['Exact location']&&<AreaMap point={listing.attributes.summary['Exact location']}/>}{listing.attributes?.summary?.['Approximate location']&&<AreaMap point={listing.attributes.summary['Approximate location']}/>}
+          {listing.deposit_text && (
               <div className="col gap-1"><span className="xs muted">Advance</span><span className="bold">{listing.deposit_text}</span></div>
             )}
             {listing.attributes?.water && (
@@ -241,14 +256,14 @@ export function ListingDetailClient({ listing }: { listing: PublicListing }) {
 
       <div className="footer-bar">
         <div className="pb-detail-shell row gap-2" style={{ margin: '0 auto' }}>
-          <button type="button" className="btn btn-primary grow" onClick={() => setContactChannel('call')}>
+          {listing.allow_call&&<button type="button" className="btn btn-primary grow" onClick={() => setContactChannel('call')}>
             <IconPhone size={18} />
             {t.callOwner}
-          </button>
-          <button type="button" className="btn grow" onClick={() => setContactChannel('whatsapp')}>
+          </button>}
+          {listing.allow_whatsapp&&<button type="button" className="btn grow" onClick={() => setContactChannel('whatsapp')}>
             <IconWhatsApp size={18} />
             {t.whatsapp}
-          </button>
+          </button>}
         </div>
       </div>
 

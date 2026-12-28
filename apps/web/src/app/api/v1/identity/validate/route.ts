@@ -1,12 +1,17 @@
-import crypto from 'node:crypto';
+import {controls} from '@/lib/controls';
+import { requireUser } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { validateSriLankanNic } from '@property-book/contracts';
 
 // Never logs raw NIC or DOB! Returns only masked summary + keyed HMAC fingerprint status.
 export async function POST(req: NextRequest) {
+  const auth=await requireUser(req);
+  if ('response' in auth) return auth.response;
+  if(!(await controls()).require_nic)return NextResponse.json({error:'NOT_FOUND'},{status:404});
   let body: { nic?: string; dob?: string };
   try {
     body = await req.json();
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return NextResponse.json({ error: 'INVALID_BODY' }, { status: 422 });
   } catch {
     return NextResponse.json({ error: 'INVALID_BODY' }, { status: 422 });
   }
@@ -23,21 +28,14 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const hmacSecret = process.env.NIC_HMAC_SECRET || 'dev-local-only-replace-in-production-32bytes';
-  const fingerprintPrefix = crypto
-    .createHmac('sha256', hmacSecret)
-    .update(result.canonical)
-    .digest('hex')
-    .slice(0, 12);
+
 
   return NextResponse.json(
     {
       valid: true,
       format: result.format,
       masked: result.masked,
-      derived_dob: result.derivedDob,
       requires_manual_review: Boolean(result.requiresManualReview),
-      fingerprint_preview: `hmac:${fingerprintPrefix}...`,
       note: 'Syntactic validation only. Official conversion rules require registrar confirmation before live production approval.',
     },
     { headers: { 'Cache-Control': 'no-store' } }

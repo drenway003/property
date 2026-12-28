@@ -1,481 +1,127 @@
 'use client';
-
-import React, { useState } from 'react';
+import {LocalLabel} from '@/components/LocalLabel';
+import {usePostText} from './PostLanguage';
+import {formRule} from '@/lib/terms';
+import {usePostingOptions} from '@/components/usePostingOptions';
+import {Terms,Summary,LandPrice} from './Terms';
+import {details,denied,type Answers} from '@/lib/terms';
 import Link from 'next/link';
-import { useAppState } from './AppState';
-import { IconCheck, IconClose, IconImage, IconShieldCheck } from './Icons';
+import {useState} from 'react';
+import {useAppState} from './AppState';
+import {categories,fields,mustHave,fieldsFor,purposes, type Purpose,parsePost} from '@/lib/posting';
+import {PhotoManager} from './PhotoManager';
 
-export function PostWizardClient() {
-  const { user, accessToken, showToast } = useAppState();
-  const [step, setStep] = useState(5); // Starts on Step 5 (matches approved Room Sharing screen 04) or jump to any step 1..8
-  const [listingType, setListingType] = useState<'rent' | 'buy' | 'lease' | 'sharing'>('sharing');
-  const [sharingType, setSharingType] = useState<'bed_space' | 'private_room' | 'boarding_house'>('bed_space');
-  const [bedsTotal, setBedsTotal] = useState(2);
-  const [bedsAvail, setBedsAvail] = useState(1);
-  const [rentPerPerson, setRentPerPerson] = useState('12,000');
-  const [deposit, setDeposit] = useState('1 month');
-  const [minStay, setMinStay] = useState('3 months');
-  const [district, setDistrict] = useState('kandy');
-  const [area, setArea] = useState('Peradeniya');
-  const [title, setTitle] = useState('Bed in shared room, 5 minutes from the university');
-  const [suitability, setSuitability] = useState<string[]>(['Female', 'Working people']);
-  const [included, setIncluded] = useState<string[]>(['Electricity', 'Water', 'Wi-Fi']);
-  const [livesInHouse, setLivesInHouse] = useState(true);
-  const [visitors, setVisitors] = useState(true);
-  const [smoking, setSmoking] = useState(false);
-  const [gateTime, setGateTime] = useState('10:00 pm');
-  const [nicInput, setNicInput] = useState('');
-  const [dobInput, setDobInput] = useState('');
-  const [nicResult, setNicResult] = useState<{ valid: boolean; masked?: string; errors?: string[]; note?: string } | null>(null);
-  const [description, setDescription] = useState('Safe shared room in a quiet family house, 5 minutes walk to the bus route. Study desk, cupboard and separate meter.');
-  const [submitting, setSubmitting] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
-  const [attested, setAttested] = useState(false);
+export function PostWizardClient(){
+  const options=usePostingOptions();
+  const {user,authLoading,locale,setLocale}=useAppState();
+  const tr=usePostText();
+  const [type,choose]=useState<Purpose>('rent');
+  const [category,select]=useState('house');
+  const [draft,save]=useState('');
+  const [error,report]=useState('');
+  const [busy,wait]=useState(false);
+  const [review,preview]=useState<ReturnType<typeof parsePost>>(null);
+  const [answers,setAnswers]=useState<Answers>({});
+  const [price,setPrice]=useState(''),[area,setArea]=useState('');
+  const [town,setTown]=useState(''),[title,setTitle]=useState('');
+  const clear=()=>{setAnswers({});setArea('');setPrice('');report('')};
 
-  const toggleItem = (arr: string[], setter: (v: string[]) => void, item: string) => {
-    setter(arr.includes(item) ? arr.filter((x) => x !== item) : [...arr, item]);
-  };
-
-  const checkNic = async () => {
-    const res = await fetch('/api/v1/identity/validate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nic: nicInput, dob: dobInput || undefined }),
-    });
-    const data = await res.json();
-    setNicResult(data);
-  };
-
-  if (submitted) {
-    return (
-      <div className="col" style={{ minHeight: '100vh', background: 'var(--c-bg)' }}>
-        <header className="topbar">
-          <span className="logo">Property Book</span>
-        </header>
-        <main className="pb-narrow page-pad">
-          <div className="card empty">
-            <div className="empty-icon">
-              <IconCheck size={32} />
-            </div>
-            <h1 className="lg bold">Submitted for review</h1>
-            <p className="sm muted">
-              Your listing is saved as pending review. Every public listing is checked by an admin before it goes live.
-            </p>
-            <div className="notice notice-info" style={{ width: '100%', textAlign: 'left' }}>
-              <span>Review target: within 24 hours. You will be notified once approved or if corrections are needed.</span>
-            </div>
-            <div className="row gap-2" style={{ width: '100%' }}>
-              <Link href="/" className="btn btn-primary grow">Back to home</Link>
-              <Link href="/my-listings" className="btn grow">My listings</Link>
-            </div>
+  if(authLoading)return <main className="page-pad">Loading account…</main>;
+  if(!user)return <main className="pb-narrow page-pad col gap-4"><h1 className="section-title">{tr('Post a property')}</h1>
+    <p>Sign in to save drafts and track reviews. You can finish a draft later in My listings.</p>
+    <Link className="btn btn-primary" href="/auth?next=/post">Sign in to post</Link>
+    <Link className="btn" href="/auth?mode=signup&next=/post"><LocalLabel text={"Create account"}/></Link><Link href="/">Back to feed</Link></main>;
+  const offered=(purpose:Purpose)=>[...categories[purpose].filter(key=>options?.categories.some(c=>c.id===key&&c.listing_types.includes(purpose))),...(options?.categories||[]).filter(c=>!categories[purpose].includes(c.id)&&c.listing_types.includes(purpose)).map(c=>c.id)];
+  if(!options)return <main className="page-pad">{options===null?'Posting options are unavailable. Reload to retry.':'Loading options…'}</main>;
+  const selected=offered(type).includes(category)?category:offered(type)[0]||'';
+  const rule=formRule(options.rules,type,selected,answers);
+  const blocked=denied(rule,user);
+  return <main className="pb-narrow page-pad col gap-4">
+    <Link href="/my-listings"><LocalLabel text={"My listings"}/></Link>
+    <h1 className="section-title">{tr('Post a property')}</h1>
+    <div className="row gap-2 wrap">{(['en','si','ta'] as const).map(l=><button type="button" key={l} aria-pressed={locale===l} className={'chip '+(locale===l?'on':'')} onClick={()=>setLocale(l)}>{{en:'English',si:'සිංහල',ta:'தமிழ்'}[l]}</button>)}</div>
+    <p className="sm muted">* {tr('Required details')} · Rs. (LKR)</p>
+    <div className="pb-steps">{['Details','Review','Photos & submit'].map((title,i)=>
+      <span key={title} className={'chip '+(i===(draft?2:review?1:0)?'on':'')}>{i+1} · {title}</span>)}</div>
+    {!draft&&<form hidden={!!review} onSubmit={e=>{
+      e.preventDefault();
+      const form=new FormData(e.currentTarget);
+      if(form.has('normalized_area'))form.set('land_perches',String(form.get('normalized_area')));
+      const parsed=parsePost({...Object.fromEntries(form),listing_type:type,category_id:selected,
+        allow_call:form.has('allow_call'),allow_whatsapp:form.has('allow_whatsapp'),negotiable:form.has('negotiable')},false,options.categories);
+      if(answers.parking==='None'&&Number(form.get('parking_spots'))>0)return report('Check parking capacity.');
+      if(!parsed)return report('Check the price, location and measurements. Available beds cannot exceed total beds.');
+      try{Object.assign(parsed.attributes,details(type,selected,answers,rule,+price,+area))}catch(e){return report((e as Error).message)}
+      report('');preview(parsed);window.scrollTo(0,0);
+    }}>
+      <div className="col gap-4">
+        <section className="card pad col gap-3">
+          <h2 className="lg bold">{tr('What are you offering?')}</h2>
+          <div className="pb-choice-grid">{(Object.keys(purposes) as Purpose[]).map(key=>
+            <button type="button" key={key} disabled={!offered(key).length} aria-pressed={type===key} className={'opt '+(type===key?'on':'')} onClick={()=>{if(key===type)return;clear();choose(key);select(offered(key)[0]);report('')}}>
+              <span className="radio"/>{tr(purposes[key])}</button>)}</div>
+          <label>{tr('Property category')} *<select className="field" value={selected} onChange={e=>{clear();select(e.target.value)}}>
+            {offered(type).map(key=><option key={key} value={key}>{tr(key[0].toUpperCase()+key.slice(1).replaceAll('_',' '))}</option>)}
+          </select></label>
+          <label>{tr({rent:'Monthly rent',buy:'Sale price',sharing:answers.basis==='Per room'?'Monthly rent per room':'Monthly rent per person',lease:'Total lease amount'}[type])} (LKR) *
+            <input className="field" name="price_rupees" value={price} onChange={e=>setPrice(e.target.value)} required type="number" min={1} inputMode="numeric" placeholder={type==='buy'?'12500000':type==='lease'?'1200000':'75000'}/></label>
+          {+price>0&&Number.isFinite(+price)&&<output className="bold" aria-live="polite">Rs. {Number(price).toLocaleString('en-US')}{+price>=100000&&<> · {Number((+price/(+price>=10000000?10000000:100000)).toFixed(3))} {tr(+price>=10000000?'crore':'lakh')}</>}</output>}
+          <div className="pb-choice-grid">
+            <label>{tr('District')} *<select className="field" name="district_id" required defaultValue=""><option value="" disabled>{tr('Choose district')}</option>{options.districts.map(d=><option key={d.id} value={d.id}>{tr(d.name_en)}</option>)}</select></label>
+            <label>{tr('Town or area')} *<input name="public_location_label" value={town} onChange={e=>setTown(e.target.value)} placeholder={tr("e.g. Peradeniya")} required maxLength={100} className="field"/></label>
           </div>
-        </main>
+          <label>{tr('Listing title')} *<input name="title" value={title} onChange={e=>setTitle(e.target.value)} placeholder={locale==='si'?'උදා. මහනුවර නිවසක් කුලියට':locale==='ta'?'உதா. கண்டியில் வீடு வாடகைக்கு':'e.g. House for rent in Kandy'} className="field" required minLength={5} maxLength={120}/></label>
+          {town.trim()&&<button type="button" className="chip" onClick={()=>setTitle([tr(selected.charAt(0).toUpperCase()+selected.slice(1).replaceAll('_',' ')),tr(purposes[type]),town.trim()].join(' · ').slice(0,120))}>{tr('Suggest title')}</button>}
+        </section>
+        <section className="card pad col gap-3" key={type+selected}>
+          <h2 className="lg bold">{tr((selected[0]||'').toUpperCase()+selected.slice(1).replaceAll('_',' '))} {locale==='si'?'විස්තර':locale==='ta'?'விவரங்கள்':'details'}</h2>
+          <div className="pb-choice-grid">{fieldsFor(selected).filter(k=>selected!=='land').sort((a,b)=>Number(mustHave(selected,b))-Number(mustHave(selected,a))).map(k=><label key={k}>{tr(fields[k])}{mustHave(selected,k)?' *':''}
+            <input className="field" name={k} type="number" step={k==='land_perches'?'0.01':1} min={mustHave(selected,k)?1:0} required={mustHave(selected,k)}/></label>)}</div>
+          {selected==='land'&&<LandPrice sale={type==='buy'} price={price} area={area} setArea={setArea} setPrice={setPrice}/>}
+
+
+        </section>
+        <Terms key={'terms-'+type+selected} type={type} category={selected} rule={rule} values={answers} set={setAnswers} price={+price} area={+area}/>
+        <section key={'price-'+type+selected} className="card pad col gap-3">
+          <h2 className="lg bold">{tr('Optional details')} · Contact</h2>
+          <label>{tr('Description')}<textarea className="field" rows={5} name="description" placeholder={tr("Road access, nearby bus stops, schools and shops")} maxLength={4000}/></label>
+
+
+          {type!=='buy'&&!(type==='rent'&&selected==='commercial')&&<label>Advance / deposit (Rs. or months)<input className="field" name="deposit_text" maxLength={80}/></label>}
+          <label><input type="checkbox" name="negotiable"/> {tr('Negotiable')}</label>
+          <label><input type="checkbox" name="allow_call" defaultChecked={user.contact_visibility.call} disabled={!user.contact_visibility.call}/> {tr('Phone calls')}</label>
+          <label><input type="checkbox" name="allow_whatsapp" defaultChecked={user.contact_visibility.whatsapp} disabled={!user.contact_visibility.whatsapp}/> WhatsApp</label>
+          <Link href="/settings">Manage contact preferences</Link>
+        </section>
+
+        {blocked&&<p role="alert">{blocked}</p>}
+        <button disabled={!selected||!!blocked} className="btn btn-primary">{tr('Review details')}</button>
       </div>
-    );
-  }
-
-  return (
-    <div className="col" style={{ minHeight: '100vh', background: 'var(--c-bg)' }}>
-      <header className="topbar">
-        <Link href="/" className="icon-btn" aria-label="Close" style={{ marginLeft: -8 }}>
-          <IconClose size={22} />
-        </Link>
-        <span className="grow bold">{listingType === 'sharing' ? 'Post room sharing' : 'Post property'}</span>
-        <span className="xs muted">Step {step} of 8</span>
-      </header>
-
-      <div style={{ background: 'var(--c-surface)', padding: '0 16px 12px', borderBottom: '1px solid var(--c-border)' }}>
-        <div className="pb-narrow">
-          <div className="progress" role="progressbar" aria-valuenow={step} aria-valuemin={1} aria-valuemax={8}>
-            <span style={{ width: `${(step / 8) * 100}%` }} />
-          </div>
-        </div>
-      </div>
-
-      <main className="pb-narrow page-pad col gap-5" style={{ flex: 1, paddingBottom: 32 }}>
-        {/* Step switcher pills for quick preview/editing */}
-        <div className="chip-scroll">
-          {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
-            <button key={n} type="button" className={`chip ${step === n ? 'on' : ''}`} onClick={() => setStep(n)}>
-              {n}
-            </button>
-          ))}
-        </div>
-
-        {step === 1 && (
-          <div className="col gap-3">
-            <h1 className="section-title">What are you posting?</h1>
-            {(['rent', 'buy', 'lease', 'sharing'] as const).map((t) => (
-              <button key={t} type="button" className={`opt ${listingType === t ? 'on' : ''}`} onClick={() => setListingType(t)}>
-                <span className="radio" />
-                <div className="col">
-                  <span className="bold" style={{ textTransform: 'capitalize' }}>
-                    {t === 'buy' ? 'Sale' : t === 'sharing' ? 'Room sharing / boarding' : t}
-                  </span>
-                  <span className="xs muted">Free to post within active allowance after identity verification</span>
-                </div>
-              </button>
-            ))}
-          </div>
-        )}
-
-        {step === 2 && (
-          <div className="col gap-3">
-            <h1 className="section-title">Location</h1>
-            <label className="col gap-1">
-              <span className="field-label">District</span>
-              <select className="field" value={district} onChange={(e) => setDistrict(e.target.value)}>
-                <option value="kandy">Kandy</option>
-                <option value="colombo">Colombo</option>
-              </select>
-            </label>
-            <label className="col gap-1">
-              <span className="field-label">City or area (public)</span>
-              <input className="field" value={area} onChange={(e) => setArea(e.target.value)} />
-            </label>
-            <label className="col gap-1">
-              <span className="field-label">Listing title</span>
-              <input className="field" value={title} onChange={(e) => setTitle(e.target.value)} />
-            </label>
-            <div className="notice notice-info">
-              <span>Exact street address stays private for admin verification only. Guests see the approximate area.</span>
-            </div>
-          </div>
-        )}
-
-        {step === 3 && (
-          <div className="col gap-3">
-            <h1 className="section-title">Price &amp; terms</h1>
-            <label className="col gap-1">
-              <span className="field-label">Monthly rent per person (Rs.)</span>
-              <input className="field" value={rentPerPerson} onChange={(e) => setRentPerPerson(e.target.value)} />
-            </label>
-            <div className="row gap-3">
-              <label className="col gap-1 grow">
-                <span className="field-label">Deposit</span>
-                <input className="field" value={deposit} onChange={(e) => setDeposit(e.target.value)} />
-              </label>
-              <label className="col gap-1 grow">
-                <span className="field-label">Minimum stay</span>
-                <input className="field" value={minStay} onChange={(e) => setMinStay(e.target.value)} />
-              </label>
-            </div>
-          </div>
-        )}
-
-        {step === 4 && (
-          <div className="col gap-3">
-            <h1 className="section-title">Description &amp; ownership claim</h1>
-            <textarea
-              className="textarea"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-            <label className="col gap-1">
-              <span className="field-label">Deed type (if applicable)</span>
-              <select className="field">
-                <option>Freehold (Sinnakkara)</option>
-                <option>Bim Saviya</option>
-                <option>Leasehold</option>
-              </select>
-            </label>
-          </div>
-        )}
-
-        {/* Exact approved Screen 04: Room Sharing Details */}
-        {step === 5 && (
-          <>
-            <div className="col gap-3">
-              <h2 className="section-title">What are you sharing?</h2>
-              <button type="button" className={`opt ${sharingType === 'bed_space' ? 'on' : ''}`} onClick={() => setSharingType('bed_space')}>
-                <span className="radio" />
-                <div className="col">
-                  <span className="bold">A bed in my room</span>
-                  <span className="xs muted">You and another person share one room</span>
-                </div>
-              </button>
-              <button type="button" className={`opt ${sharingType === 'private_room' ? 'on' : ''}`} onClick={() => setSharingType('private_room')}>
-                <span className="radio" />
-                <div className="col">
-                  <span className="bold">A private room in my house</span>
-                  <span className="xs muted">The room is only for the tenant</span>
-                </div>
-              </button>
-              <button type="button" className={`opt ${sharingType === 'boarding_house' ? 'on' : ''}`} onClick={() => setSharingType('boarding_house')}>
-                <span className="radio" />
-                <div className="col">
-                  <span className="bold">A boarding house</span>
-                  <span className="xs muted">Many rooms and beds in one place</span>
-                </div>
-              </button>
-            </div>
-
-            <div className="col gap-3">
-              <h2 className="section-title">Beds</h2>
-              <div className="row between">
-                <div className="col">
-                  <span className="bold">Beds in the room</span>
-                  <span className="xs muted">Total, including yours</span>
-                </div>
-                <div className="stepper">
-                  <button
-                    type="button"
-                    aria-label="Fewer beds"
-                    onClick={() => {
-                      const next = Math.max(1, bedsTotal - 1);
-                      setBedsTotal(next);
-                      setBedsAvail(Math.min(bedsAvail, next));
-                    }}
-                  >
-                    −
-                  </button>
-                  <span>{bedsTotal}</span>
-                  <button type="button" aria-label="More beds" onClick={() => setBedsTotal(bedsTotal + 1)}>
-                    +
-                  </button>
-                </div>
-              </div>
-
-              <div className="row between">
-                <div className="col">
-                  <span className="bold">Beds available now</span>
-                  <span className="xs muted">The post hides itself when this reaches 0</span>
-                </div>
-                <div className="stepper">
-                  <button type="button" aria-label="Fewer available" onClick={() => setBedsAvail(Math.max(0, bedsAvail - 1))}>
-                    −
-                  </button>
-                  <span>{bedsAvail}</span>
-                  <button type="button" aria-label="More available" onClick={() => setBedsAvail(Math.min(bedsTotal, bedsAvail + 1))}>
-                    +
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div className="col gap-3">
-              <h2 className="section-title">Cost per person</h2>
-              <label className="col gap-1">
-                <span className="field-label">Monthly rent per person (Rs.)</span>
-                <input className="field" value={rentPerPerson} onChange={(e) => setRentPerPerson(e.target.value)} />
-              </label>
-              <div className="row gap-3">
-                <label className="col gap-1 grow">
-                  <span className="field-label">Deposit</span>
-                  <input className="field" value={deposit} onChange={(e) => setDeposit(e.target.value)} />
-                </label>
-                <label className="col gap-1 grow">
-                  <span className="field-label">Minimum stay</span>
-                  <input className="field" value={minStay} onChange={(e) => setMinStay(e.target.value)} />
-                </label>
-              </div>
-            </div>
-
-            <div className="col gap-3">
-              <h2 className="section-title">Who is it for?</h2>
-              <div className="row gap-2 wrap">
-                {['Male', 'Female', 'Students', 'Working people', 'Couples', 'Anyone'].map((opt) => (
-                  <button
-                    key={opt}
-                    type="button"
-                    className={`chip chip-lg ${suitability.includes(opt) ? 'on' : ''}`}
-                    aria-pressed={suitability.includes(opt)}
-                    onClick={() => toggleItem(suitability, setSuitability, opt)}
-                  >
-                    {opt}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="col gap-1">
-              <h2 className="section-title" style={{ marginBottom: 4 }}>Included in the price</h2>
-              {['Electricity', 'Water', 'Wi-Fi', 'Gas', 'Meals'].map((inc) => {
-                const on = included.includes(inc);
-                return (
-                  <button
-                    key={inc}
-                    type="button"
-                    className="check"
-                    style={{ minHeight: 44, background: 'none', border: 0, textAlign: 'left', padding: 0 }}
-                    onClick={() => toggleItem(included, setIncluded, inc)}
-                  >
-                    <span className={`check-box ${on ? 'on' : ''}`}>{on && <IconCheck size={12} />}</span>
-                    {inc}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="col gap-3">
-              <h2 className="section-title">House rules</h2>
-              <div className="row between">
-                <span>Owner lives in the house</span>
-                <button type="button" role="switch" aria-checked={livesInHouse} className={`switch ${livesInHouse ? 'on' : ''}`} onClick={() => setLivesInHouse((v) => !v)} />
-              </div>
-              <div className="row between">
-                <span>Visitors allowed</span>
-                <button type="button" role="switch" aria-checked={visitors} className={`switch ${visitors ? 'on' : ''}`} onClick={() => setVisitors((v) => !v)} />
-              </div>
-              <div className="row between">
-                <span>Smoking allowed</span>
-                <button type="button" role="switch" aria-checked={smoking} className={`switch ${smoking ? 'on' : ''}`} onClick={() => setSmoking((v) => !v)} />
-              </div>
-              <label className="col gap-1">
-                <span className="field-label">Gate closing time</span>
-                <input className="field" value={gateTime} onChange={(e) => setGateTime(e.target.value)} />
-              </label>
-            </div>
-
-            <div className="notice notice-info">
-              <span>
-                Your exact address stays hidden. People see only the area until they contact you. Do not show faces or personal items in photos.
-              </span>
-            </div>
-          </>
-        )}
-
-        {step === 6 && (
-          <div className="col gap-3">
-            <h1 className="section-title">Photos (3–15 required)</h1>
-            <div className="upload-box" style={{ minHeight: 140 }}>
-              <IconImage size={28} />
-              <span className="bold">Add property photos</span>
-              <span>JPG / WebP · Max 10 MB · EXIF/GPS automatically stripped</span>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
-              {['Cover', 'Bathroom', 'Kitchen'].map((lbl, i) => (
-                <div key={lbl} className={`photo ${i === 1 ? 'b' : i === 2 ? 'c' : ''}`} style={{ height: 96, borderRadius: 12, position: 'relative' }}>
-                  {lbl}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {step === 7 && (
-          <div className="col gap-4">
-            <h1 className="section-title">Identity gate (first post only)</h1>
-            <p className="sm muted">
-              Guests never need an account. Before submitting your first listing for approval, verify your identity with Sri Lankan NIC &amp; DOB. Raw NIC is never shown publicly or stored in logs.
-            </p>
-            <div className="card pad col gap-3">
-              <label className="col gap-1">
-                <span className="field-label">NIC number (old 9+V/X or new 12-digit)</span>
-                <input className="field" placeholder="e.g. 199512345678" value={nicInput} onChange={(e) => setNicInput(e.target.value)} />
-              </label>
-              <label className="col gap-1">
-                <span className="field-label">Date of birth (YYYY-MM-DD)</span>
-                <input type="date" className="field" value={dobInput} onChange={(e) => setDobInput(e.target.value)} />
-              </label>
-              <button type="button" className="btn btn-primary" onClick={checkNic}>
-                <IconShieldCheck size={16} />
-                Validate NIC format
-              </button>
-              {nicResult && (
-                <div className={`notice ${nicResult.valid ? 'notice-success' : 'notice-danger'}`}>
-                  {nicResult.valid
-                    ? `Format valid (${nicResult.masked}). ${nicResult.note}`
-                    : (nicResult.errors || ['Invalid NIC']).join(' ')}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {step === 8 && (
-          <div className="col gap-4">
-            <h1 className="section-title">Preview &amp; submit</h1>
-            <div className="card pad col gap-2">
-              <span className="tag tag-type" style={{ alignSelf: 'flex-start' }}>{listingType.toUpperCase()}</span>
-              <span className="md bold">{title}</span>
-              <span className="price">Rs. {rentPerPerson} <span className="sm muted" style={{ fontWeight: 400 }}>/ person / month</span></span>
-              <span className="xs muted">{area}, {district} · {bedsAvail} of {bedsTotal} beds available</span>
-            </div>
-            <label className="check">
-              <input type="checkbox" checked={attested} onChange={(e) => setAttested(e.target.checked)} className="sr-only" />
-              <span className={`check-box ${attested ? 'on' : ''}`}>{attested && <IconCheck size={12} />}</span>
-              I confirm this listing is genuine, accurate, and authorized.
-            </label>
-            {!user && (
-              <div className="notice">
-                <span>Sign in on <Link href="/auth?next=/post" className="bold" style={{ textDecoration: 'underline' }}>/auth</Link> to save drafts across devices.</span>
-              </div>
-            )}
-          </div>
-        )}
-      </main>
-
-      <div className="footer-bar">
-        <div className="pb-narrow row gap-2" style={{ margin: '0 auto' }}>
-          <button
-            type="button"
-            className="btn grow"
-            onClick={() => (step > 1 ? setStep(step - 1) : showToast('Draft saved locally'))}
-          >
-            {step > 1 ? 'Back' : 'Save draft'}
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary grow"
-            disabled={submitting}
-            style={{ flex: 2 }}
-            onClick={async () => {
-              if (step < 8) {
-                setStep(step + 1);
-                return;
-              }
-              if (!attested) {
-                showToast('Please confirm accuracy attestation first');
-                return;
-              }
-              if (!user) {
-                showToast('Please log in first to submit your listing');
-                return;
-              }
-              setSubmitting(true);
-              try {
-                const res = await fetch('/api/v1/listings', {
-                  method: 'POST',
-                  headers: {
-                    'Content-Type': 'application/json',
-                    'X-Requested-With': 'PropertyBook',
-                    ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-                  },
-                  credentials: 'same-origin',
-                  body: JSON.stringify({
-                    title,
-                    description,
-                    listing_type: listingType,
-                    category_id: listingType === 'sharing' ? sharingType : 'house',
-                    district_id: district,
-                    public_location_label: area,
-                    price_rupees: rentPerPerson,
-                    deposit_text: deposit,
-                    sharing_subtype: listingType === 'sharing' ? sharingType : undefined,
-                    beds_total: listingType === 'sharing' ? bedsTotal : undefined,
-                    beds_available: listingType === 'sharing' ? bedsAvail : undefined,
-                    attributes: { min_stay: minStay, suitability, included, lives_in_house: livesInHouse, visitors, smoking, gate_time: gateTime },
-                    submit: true,
-                  }),
-                });
-                const data = await res.json().catch(() => ({}));
-                if (!res.ok) {
-                  showToast(data.message || 'Could not submit listing');
-                  return;
-                }
-                setSubmitted(true);
-              } catch {
-                showToast('Network error. Please try again.');
-              } finally {
-                setSubmitting(false);
-              }
-            }}
-          >
-            {submitting ? 'Submitting...' : step === 5 ? 'Next: photos' : step < 8 ? 'Continue' : 'Submit for approval'}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+    </form>}
+    {review&&!draft&&<section className="card pad col gap-3">
+      <h2 className="lg bold">{review.title}</h2>
+      <p>{purposes[type]} · {(selected[0]||'').toUpperCase()+selected.slice(1).replaceAll('_',' ')} · {review.public_location_label}, {review.district_id}</p>
+      <strong>LKR {(review.price_minor/100).toLocaleString()} · {answers.basis==='Per room'?'per room per month':review.price_period.replaceAll('_',' ')}</strong>
+      {fieldsFor(selected).map(k=><div key={k}>{fields[k]} · {Reflect.get(review,k)??'—'}</div>)}
+      <Summary data={Reflect.get(review.attributes,'summary')}/>
+      <p>{review.description}</p><p>{review.deposit_text} {review.negotiable?' · Negotiable':''}</p>
+      <p>Calls {review.allow_call?'on':'off'} · WhatsApp {review.allow_whatsapp?'on':'off'}</p>
+      <button className="btn" disabled={busy} onClick={()=>preview(null)}>Edit details</button>
+      <button className="btn btn-primary" disabled={busy} onClick={async()=>{
+        wait(true);report('');
+        try{
+          const res=await fetch('/api/v1/listings',{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'PropertyBook'},body:JSON.stringify({...review,...review.attributes,price_rupees:review.price_minor/100})});
+          const data=await res.json();
+          if(!res.ok||!data.item?.id)throw Error(data.message||'Could not save draft.');
+          save(data.item.id);
+        }catch(e){report(e instanceof Error?e.message:'Could not save draft.')}finally{wait(false)}
+      }}>{busy?'Saving…':'Save draft and add photos'}</button>
+    </section>}
+    {draft&&<section className="card pad col gap-3"><h2 className="lg bold">Draft saved</h2>
+      <PhotoManager id={draft}/>
+      {options.require_nic&&!user.verified&&<Link className="btn" href="/identity">Check identity status</Link>}
+      <Link className="btn btn-primary" href="/my-listings">Continue to My listings to submit</Link>
+    </section>}
+    {error&&<div role="alert" className="notice notice-danger">{error}</div>}
+  </main>
 }

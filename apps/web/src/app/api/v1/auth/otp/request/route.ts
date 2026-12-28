@@ -1,15 +1,20 @@
+import { localSandbox } from '@/lib/sandbox';
 import { NextRequest, NextResponse } from 'next/server';
 import { normalizeSriLankanPhone } from '@property-book/contracts';
 import { checkRateLimit, getClientIp, isStaffPhone, verifyTurnstileToken } from '@/lib/auth';
-import { isSandboxSmsMode, issueOtp, type OtpPurpose } from '@/lib/otp';
+import { isSandboxSmsMode, shouldExposeSandboxOtp, issueOtp, type OtpPurpose } from '@/lib/otp';
 import { createServerAdminSupabaseClient } from '@/lib/supabase';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 const VALID_PURPOSES = new Set<OtpPurpose>(['login', 'signup', 'delete_account', 'verify_phone']);
 
 export async function POST(req: NextRequest) {
+  if (!shouldExposeSandboxOtp() || (!localSandbox(req) && process.env.PB_TEST_ENVIRONMENT !== 'true')) {
+    return NextResponse.json({error:'SMS_UNAVAILABLE', message:'SMS is not configured for this environment.'}, {status:503,headers:NO_STORE});
+  }
+  if (!localSandbox(req) && !createServerAdminSupabaseClient())return NextResponse.json({error:'UNAVAILABLE'},{status:503});
   const ip = getClientIp(req);
-  if (!checkRateLimit(`otp:ip:${ip}`, 20, 15 * 60_000).allowed) {
+  if (!(await checkRateLimit(`otp:ip:${ip}`, 20, 15 * 60_000)).allowed) {
     return NextResponse.json(
       { error: 'RATE_LIMITED', message: 'Too many OTP requests. Please try again later.' },
       { status: 429, headers: NO_STORE }
@@ -43,13 +48,17 @@ export async function POST(req: NextRequest) {
     ? (body.purpose as OtpPurpose)
     : 'login';
 
-  if (!checkRateLimit(`otp:phone:${norm.e164}`, 10, 60 * 60_000).allowed) {
+  if (!(await checkRateLimit(`otp:phone:${norm.e164}`, 10, 60 * 60_000)).allowed) {
     return NextResponse.json(
       { error: 'RATE_LIMITED', message: 'Too many codes requested for this number. Try again later.' },
       { status: 429, headers: NO_STORE }
     );
   }
 
+  const loopback=/^(127\.0\.0\.1|localhost)(:\d+)?$/i;
+  if(!shouldExposeSandboxOtp()||!loopback.test(req.headers.get('host')||'')||!loopback.test(req.headers.get('x-forwarded-host')||req.headers.get('host')||'')){
+    return NextResponse.json({error:'SMS_UNAVAILABLE',message:'SMS sign-in is not available yet.'},{status:503,headers:NO_STORE});
+  }
   // Never issue or expose OTP codes for staff/admin phone numbers on the customer portal.
   const sbAdmin = createServerAdminSupabaseClient();
   if (sbAdmin && (await isStaffPhone(sbAdmin, norm.e164))) {

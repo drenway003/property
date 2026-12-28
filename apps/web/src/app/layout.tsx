@@ -1,11 +1,11 @@
 import type { Metadata } from 'next';
-import { Inter, Noto_Sans_Sinhala, Noto_Sans_Tamil } from 'next/font/google';
+import localFont from 'next/font/local';
 import '../../../../packages/ui/styles/ui.css';
 import { AppStateProvider } from '@/components/AppState';
 
-const inter = Inter({ subsets: ['latin'], weight: ['400', '600'], variable: '--font-inter', display: 'swap' });
-const notoSi = Noto_Sans_Sinhala({ subsets: ['sinhala'], weight: ['400', '600'], variable: '--font-si', display: 'swap' });
-const notoTa = Noto_Sans_Tamil({ subsets: ['tamil'], weight: ['400', '600'], variable: '--font-ta', display: 'swap' });
+const inter = localFont({ src: '../../../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2', weight: '100 900', variable: '--font-inter', display: 'swap' });
+const notoSi = localFont({ src: '../../../../node_modules/@fontsource-variable/noto-sans-sinhala/files/noto-sans-sinhala-sinhala-wght-normal.woff2', weight: '100 900', variable: '--font-si', display: 'swap' });
+const notoTa = localFont({ src: '../../../../node_modules/@fontsource-variable/noto-sans-tamil/files/noto-sans-tamil-tamil-wght-normal.woff2', weight: '100 900', variable: '--font-ta', display: 'swap' });
 
 export const metadata: Metadata = {
   title: 'Property Book — Sri Lankan Real Estate Marketplace',

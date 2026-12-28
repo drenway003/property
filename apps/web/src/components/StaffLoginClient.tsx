@@ -1,5 +1,7 @@
 'use client';
+import {LocalLabel} from '@/components/LocalLabel';
 
+import {Challenge} from './Challenge';
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { StaffPortal } from '@/lib/auth';
@@ -63,6 +65,10 @@ export function StaffLoginClient({ portal, devMode = false }: { portal: StaffPor
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [challenge,setChallenge]=useState('');
+  const [attempt,resetChallenge]=useState(0);
+  const [totp,setTotp]=useState('');
+  const [second,askSecond]=useState(false);
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -105,10 +111,11 @@ export function StaffLoginClient({ portal, devMode = false }: { portal: StaffPor
           'X-PB-Portal': portal,
         },
         credentials: 'same-origin',
-        body: JSON.stringify({ email: email.trim().toLowerCase(), password, portal }),
+        body: JSON.stringify({turnstile_token:challenge, email: email.trim().toLowerCase(), password, portal, totp }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if(data.error==='TOTP_REQUIRED')askSecond(true);
         setError(data.message || 'Invalid credentials or wrong portal.');
         return;
       }
@@ -116,7 +123,7 @@ export function StaffLoginClient({ portal, devMode = false }: { portal: StaffPor
     } catch {
       setError('Network error. Please try again.');
     } finally {
-      setBusy(false);
+      setChallenge('');resetChallenge(n=>n+1);setBusy(false);
     }
   };
 
@@ -145,8 +152,10 @@ export function StaffLoginClient({ portal, devMode = false }: { portal: StaffPor
             <div className="sm muted">Checking staff session...</div>
           ) : (
             <form className="col gap-4" onSubmit={handleSubmit}>
+              {second&&<label>Authenticator code<input className="field" required autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" value={totp} onChange={e=>setTotp(e.target.value)}/></label>}
+              <Challenge key={attempt} onCode={setChallenge}/>
               <label className="col gap-1">
-                <span className="field-label">Staff email</span>
+                <span className="field-label"><LocalLabel text={"Staff email"}/></span>
                 <input
                   className="input"
                   type="email"
@@ -159,7 +168,7 @@ export function StaffLoginClient({ portal, devMode = false }: { portal: StaffPor
               </label>
 
               <label className="col gap-1">
-                <span className="field-label">Password</span>
+                <span className="field-label"><LocalLabel text={"Password"}/></span>
                 <input
                   className="input"
                   type="password"
@@ -181,7 +190,7 @@ export function StaffLoginClient({ portal, devMode = false }: { portal: StaffPor
                         <a href={`/dev-accounts/${meta.devSwitchKey}`} style={{ textDecoration: 'underline', fontWeight: 600 }}>
                           dev access for {meta.badge}
                         </a>
-                        , click <strong>Password</strong> in the top bar to set one, then sign in here with <code>{meta.emailPlaceholder}</code>.
+                        , click <strong><LocalLabel text={"Password"}/></strong> in the top bar to set one, then sign in here with <code>{meta.emailPlaceholder}</code>.
                       </span>
                     )}
                   </div>

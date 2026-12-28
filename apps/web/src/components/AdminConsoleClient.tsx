@@ -1,4 +1,7 @@
 'use client';
+import {LocalLabel} from '@/components/LocalLabel';
+import {Summary} from './Terms';
+import {StaffControls} from './StaffControls';
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -13,20 +16,23 @@ type QueueTab =
   | 'prop_verif'
   | 'business'
   | 'reports'
+  | 'tickets'
   | 'deletions'
   | 'team'
   | 'audit'
+  | 'customers'
   | 'platform';
 
 interface AdminQueuesPayload {
   platform_mode: 'FREE' | 'PAID';
   staff_role?: string;
   assigned_districts?: string[];
-  listings: Array<{ id: string; public_code: string; title: string; district_id: string; status: string; created_at: string }>;
+  listings: Array<{ photo_position?:number;revision_id?:string;previous?:{title:string;description:string;price_minor:number;district_id:string;public_location_label:string;attributes?:any}; id: string; public_code: string; photo_count?:number; title: string; description:string; category_id:string; price_minor:number; public_location_label:string; district_id: string; status: string; created_at: string }>;
   user_verif: Array<{ id: string; profile_id: string; assigned_district_id: string | null; status: string; external_method: string | null; minimal_note: string | null }>;
-  prop_verif: Array<{ id: string; listing_id: string; district_id: string; status: string; evidence_types: string[]; minimal_note: string | null }>;
+  prop_verif: Array<{ listings?:{title:string;slug:string}; id: string; listing_id: string; district_id: string; status: string; evidence_types: string[]; minimal_note: string | null }>;
   business: Array<{ id: string; trading_name: string; business_type: string; registration_no_normalized: string | null; district_id: string | null; status: string }>;
   reports: Array<{ id: string; target_type: string; target_id: string; district_id: string | null; reason: string; credible: boolean; status: string }>;
+  tickets?:Array<{id:string;subject:string;body:string;category:string;status:string}>;
   deletions: Array<{ id: string; receipt_code: string; source: string; status: string; due_at: string }>;
 }
 
@@ -128,6 +134,8 @@ export function AdminConsoleClient({
   const [staff, setStaff] = useState<AuthUser | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
 
+  const [review,setReview]=useState<{queue:string;id:string;decision:string}|null>(null);
+  const [working,setWorking]=useState(false);
   const [tab, setTab] = useState<QueueTab>('listings');
   const [districtScope, setDistrictScope] = useState<string>('all');
   const [queues, setQueues] = useState<AdminQueuesPayload>({ ...EMPTY_QUEUES, platform_mode: platformMode });
@@ -281,11 +289,13 @@ export function AdminConsoleClient({
     router.replace(portalCfg.loginPath);
   };
 
-  const act = async (
-    queue: 'listings' | 'user_verif' | 'prop_verif' | 'business' | 'reports',
-    id: string,
-    decision: string
-  ) => {
+  const act=(queue:string,id:string,decision:string)=>setReview({queue,id,decision});
+  const confirmDecision = async (event:React.FormEvent<HTMLFormElement>)=>{
+    event.preventDefault();
+    if(!review || working)return;
+    const {queue,id,decision}=review;
+    const form=new FormData(event.currentTarget);
+    setWorking(true);
     try {
       const res = await fetch('/api/v1/admin/actions', {
         method: 'POST',
@@ -295,19 +305,20 @@ export function AdminConsoleClient({
           'X-PB-Portal': portal,
         },
         credentials: 'same-origin',
-        body: JSON.stringify({ queue, id, decision }),
+        body: JSON.stringify({ queue,id,decision,revision_id:queue==='listings'?queues.listings.find(r=>r.id===id)?.revision_id:undefined,reason:form.get('reason'),external_method:form.get('method'),checked:form.has('checked') }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         showToast(data.message || data.error || 'Action denied');
         return;
       }
+      setReview(null);
       showToast(`Updated: ${data.status}`);
       void loadQueues();
       void loadAudit();
     } catch {
       showToast('Network error');
-    }
+    } finally {setWorking(false)}
   };
 
   const mutateTeam = async (payload: Record<string, unknown>, successMsg: string) => {
@@ -406,7 +417,7 @@ export function AdminConsoleClient({
   if (authLoading) {
     return (
       <div className="col" style={{ minHeight: '100vh', background: 'var(--c-bg)' }}>
-        <header className="topbar">
+        <header className="topbar pb-staff-header">
           <span className="logo">Property Book</span>
           <span className="tag tag-promoted">{portalCfg.title}</span>
         </header>
@@ -421,7 +432,7 @@ export function AdminConsoleClient({
     const correctHome = staff?.staff_role ? PORTAL_CONFIG[staff.staff_role].homePath : null;
     return (
       <div className="col" style={{ minHeight: '100vh', background: 'var(--c-bg)' }}>
-        <header className="topbar">
+        <header className="topbar pb-staff-header">
           <span className="logo">Property Book</span>
           <span className="tag tag-promoted">{portalCfg.title}</span>
         </header>
@@ -444,7 +455,7 @@ export function AdminConsoleClient({
             )}
             {staff && (
               <button type="button" className="btn btn-block" onClick={handleStaffLogout}>
-                Sign out
+                <LocalLabel text={"Sign out"}/>
               </button>
             )}
           </div>
@@ -459,16 +470,21 @@ export function AdminConsoleClient({
     { id: 'prop_verif', label: 'Property verification (green)', show: isCentralOrSuper || staff.staff_role === 'area_admin' },
     { id: 'business', label: 'Business enrollment', show: isCentralOrSuper || staff.staff_role === 'area_admin' },
     { id: 'reports', label: 'Abuse reports', show: isCentralOrSuper || staff.staff_role === 'area_admin' || staff.staff_role === 'support' },
+    {id:'tickets',label:'Support and appeals',show:isCentralOrSuper||staff.staff_role==='support'},
     { id: 'deletions', label: 'Deletion queue', show: isCentralOrSuper || staff.staff_role === 'support' },
     { id: 'team', label: 'Staff accounts & control', show: isCentralOrSuper },
     { id: 'audit', label: 'Audit log', show: true },
-    { id: 'platform', label: 'Mode & FREE lock', show: true },
+    { id:'customers',label:'Customers',show:isCentralOrSuper },
+    { id: 'platform', label: 'Posting settings', show: isSuper },
   ];
-  const navItems = allNavItems.filter((n) => n.show);
+  const permissions:Partial<Record<QueueTab,string>>={listings:'listings.review',business:'business.review',user_verif:'verification.user',prop_verif:'verification.property',reports:'reports.manage'};
+  const navItems=allNavItems.filter(n=>n.show && (!permissions[n.id] || isSuper || staff.admin_permissions.includes('*') || staff.admin_permissions.includes(permissions[n.id]!)));
+  const current=navItems.find(n=>n.id===tab);
+  const queueSize=(key:QueueTab)=>{const rows=Reflect.get(queues,key);return Array.isArray(rows)?rows.length:null};
 
   return (
     <div className="col" style={{ minHeight: '100vh', background: 'var(--c-bg)' }}>
-      <header className="topbar">
+      <header className="topbar pb-staff-header">
         <span className="logo">Property Book</span>
         <span className="tag tag-promoted">{ROLE_LABELS[staff.staff_role]}</span>
         <div className="grow" />
@@ -480,7 +496,7 @@ export function AdminConsoleClient({
             value={districtScope}
             onChange={(e) => setDistrictScope(e.target.value)}
           >
-            <option value="all">All districts</option>
+            <option value="all"><LocalLabel text={"All districts"}/></option>
             {availableDistricts.map((d) => (
               <option key={d.id} value={d.id}>{d.name_en}</option>
             ))}
@@ -501,10 +517,10 @@ export function AdminConsoleClient({
             setPwOpen(true);
           }}
         >
-          Password
+          <LocalLabel text={"Password"}/>
         </button>
         <button type="button" className="btn btn-sm" onClick={handleStaffLogout}>
-          Sign out
+          <LocalLabel text={"Sign out"}/>
         </button>
       </header>
 
@@ -518,16 +534,35 @@ export function AdminConsoleClient({
               style={{ border: 0, background: tab === n.id ? undefined : 'transparent', textAlign: 'left', width: '100%' }}
               onClick={() => setTab(n.id)}
             >
-              {n.label}
+              {n.label}{queueSize(n.id)!==null?' ('+queueSize(n.id)+')':''}
             </button>
           ))}
         </aside>
 
         <main className="grow page-pad col gap-4">
+          <h1 className="section-title">{current?.label||'Select an available queue'}</h1>
+          <label className="pb-admin-select">Go to
+            <select className="field" value={current?.id||''} onChange={e=>setTab(e.target.value as QueueTab)}>
+              {!current&&<option value="">Choose a queue</option>}
+              {navItems.map(n=><option key={n.id} value={n.id}>{n.label}</option>)}
+            </select>
+          </label>
+          {review&&<dialog className="pb-review card pad" ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={()=>setReview(null)}>
+            <form className="col gap-3" onSubmit={confirmDecision}>
+              <h2 className="lg bold">{review.decision.replaceAll('_',' ')} · {review.id.slice(0,8)}</h2>
+              {review.queue==='user_verif'&&review.decision==='verify'&&<label>External verification method<select className="field" required name="method" defaultValue="">
+                <option value="">Choose method</option><option value="phone_call">Phone call</option><option value="whatsapp_call">WhatsApp call</option><option value="external_video">External video</option><option value="in_person">In person</option>
+              </select></label>}
+              <label><LocalLabel text={"Reason for decision"}/><textarea className="field" name="reason" required maxLength={500} placeholder="Describe the decision without personal details"/></label>
+              <label><input required name="checked" type="checkbox"/> I checked the evidence and district.</label>
+              <button className="btn btn-primary" disabled={working}><LocalLabel text={"Confirm decision"}/></button>
+              <button type="button" className="btn" disabled={working} onClick={()=>setReview(null)}><LocalLabel text={"Cancel"}/></button>
+            </form>
+          </dialog>}
           <div className="chip-scroll pb-mobile-flex">
             {navItems.map((n) => (
               <button key={n.id} type="button" className={`chip ${tab === n.id ? 'on' : ''}`} onClick={() => setTab(n.id)}>
-                {n.label}
+                {n.label}{queueSize(n.id)!==null?' ('+queueSize(n.id)+')':''}
               </button>
             ))}
           </div>
@@ -545,27 +580,7 @@ export function AdminConsoleClient({
             <div className="card stat"><span className="xs muted">Audit events</span><span className="stat-n">{auditLogs.length}</span></div>
           </div>
 
-          {tab === 'platform' && (
-            <div className="card pad col gap-3">
-              <div className="row gap-2">
-                <IconShieldCheck size={18} />
-                <h1 className="md bold">Master Platform Mode Control</h1>
-              </div>
-              <div className="notice notice-success">
-                <span>
-                  <strong>FREE mode is enforced server-side.</strong> All commercial routes (<code>/api/v1/catalog</code>, <code>/api/v1/checkout</code>, <code>/api/v1/membership</code>, <code>/api/v1/promotions</code>, <code>/api/v1/promotions/start</code>) return 404.
-                </span>
-              </div>
-              <p className="sm muted">
-                Signed in as <strong>{staff.display_name}</strong> ({ROLE_LABELS[staff.staff_role]}). Granular permissions:{' '}
-                <code>{isSuper ? '*' : (staff.admin_permissions || []).join(', ') || 'none'}</code>.
-              </p>
-              <p className="xs muted">
-                Dedicated portal URLs: <code>/super-admin/login</code> · <code>/central-admin/login</code> · <code>/area-admin/login</code> · <code>/support/login</code> · <code>/finance/login</code>
-              </p>
-            </div>
-          )}
-
+          {(tab==='customers'||tab==='platform')&&isCentralOrSuper&&<StaffControls key={tab} portal={portal} customers={tab==='customers'} onChange={()=>{void loadAudit();void loadQueues()}}/>}
           {tab === 'team' && isCentralOrSuper && (
             <div className="col gap-4">
               <div className="card pad row between wrap gap-3">
@@ -751,7 +766,7 @@ export function AdminConsoleClient({
                                     )
                                   }
                                 >
-                                  Suspend
+                                  <LocalLabel text={"Suspend"}/>
                                 </button>
                               ) : (
                                 <button
@@ -765,7 +780,7 @@ export function AdminConsoleClient({
                                     )
                                   }
                                 >
-                                  Reactivate
+                                  <LocalLabel text={"Reactivate"}/>
                                 </button>
                               )}
                             </div>
@@ -809,7 +824,7 @@ export function AdminConsoleClient({
             </div>
           )}
 
-          {tab !== 'platform' && tab !== 'team' && tab !== 'audit' && (
+          {tab !== 'platform' && tab !== 'customers' && tab !== 'team' && tab !== 'audit' && (
             <div className="card tbl-wrap">
               <table className="tbl">
                 <thead>
@@ -825,19 +840,20 @@ export function AdminConsoleClient({
                     <tr><td colSpan={4} className="muted">Loading scoped queues from Supabase...</td></tr>
                   )}
 
-                  {!loading && tab === 'listings' && queues.listings.length === 0 && (
-                    <tr><td colSpan={4} className="muted">No pending listings in your scope.</td></tr>
+                  {!loading && queueSize(tab)===0 && (
+                    <tr><td colSpan={4} className="muted">No records in this queue for the selected scope.</td></tr>
                   )}
                   {!loading && tab === 'listings' && queues.listings.map((r) => (
                     <tr key={r.id}>
                       <td className="bold">{r.public_code}</td>
-                      <td>{r.title}</td>
+                      <td><strong>{r.title}</strong><div>{r.category_id} · LKR {(r.price_minor/100).toLocaleString()}</div><div>{r.public_location_label}</div><details><summary><LocalLabel text={"Review details"}/></summary>{r.previous&&<><strong><LocalLabel text={"Live version"}/></strong><p>{r.previous.title} · LKR {(r.previous.price_minor/100).toLocaleString()} · {r.previous.public_location_label}, {r.previous.district_id}</p><p>{r.previous.description}</p><Summary data={r.previous.attributes?.summary}/><strong><LocalLabel text={"Proposed changes"}/></strong>{r.photo_position!==undefined&&<figure><figcaption>Replacement for photo {r.photo_position+1}</figcaption><img className="pb-detail-image" alt="Proposed replacement" src={'/api/v1/media/photos/'+r.id+'/'+r.photo_position+'?portal='+portal+'&revision='+r.revision_id}/></figure>}</>}{Array.from({length:r.photo_count||0},(_,i)=><img key={i} className="pb-detail-image" alt={"Photo "+(i+1)} src={"/api/v1/media/photos/"+r.id+"/"+i+"?portal="+portal}/>)}<p>{r.description}</p><Summary data={Reflect.get(r,'attributes')?.summary}/><p>Submitted {new Date(r.created_at).toLocaleString()}</p></details></td>
                       <td className="muted">{r.district_id}</td>
                       <td>
                         <div className="row gap-2 wrap">
                           <span className="tag tag-pending">{r.status}</span>
-                          <button type="button" className="btn btn-sm btn-primary" onClick={() => act('listings', r.id, 'approve')}>Approve</button>
-                          <button type="button" className="btn btn-sm btn-danger" onClick={() => act('listings', r.id, 'reject')}>Reject</button>
+                          <button type="button" className="btn btn-sm btn-primary" onClick={() => act('listings', r.id, 'approve')}><LocalLabel text={"Approve"}/></button>
+                          <button type="button" className="btn btn-sm btn-danger" onClick={() => act('listings', r.id, 'request_changes')}><LocalLabel text={"Request changes"}/></button>
+                          <button type="button" className="btn btn-sm btn-danger" onClick={() => act('listings', r.id, 'reject')}><LocalLabel text={"Reject"}/></button>
                         </div>
                       </td>
                     </tr>
@@ -851,9 +867,9 @@ export function AdminConsoleClient({
                       <td>
                         <div className="row gap-2 wrap">
                           <span className="tag tag-pending">{r.status}</span>
-                          <button type="button" className="btn btn-sm btn-primary" onClick={() => act('user_verif', r.id, 'verify')}>Verify</button>
+                          <button type="button" className="btn btn-sm btn-primary" onClick={() => act('user_verif', r.id, 'verify')}><LocalLabel text={"Verify"}/></button>
                           <button type="button" className="btn btn-sm" onClick={() => act('user_verif', r.id, 'info_required')}>Info</button>
-                          <button type="button" className="btn btn-sm btn-danger" onClick={() => act('user_verif', r.id, 'reject')}>Reject</button>
+                          <button type="button" className="btn btn-sm btn-danger" onClick={() => act('user_verif', r.id, 'reject')}><LocalLabel text={"Reject"}/></button>
                         </div>
                       </td>
                     </tr>
@@ -862,13 +878,13 @@ export function AdminConsoleClient({
                   {!loading && tab === 'prop_verif' && queues.prop_verif.map((r) => (
                     <tr key={r.id}>
                       <td className="bold">{r.id.slice(0, 8)}</td>
-                      <td>{r.minimal_note || r.listing_id.slice(0, 8)}</td>
+                      <td>{r.listings?<a target="_blank" rel="noreferrer" href={'/listings/'+r.listings.slug}>{r.listings.title}</a>:r.listing_id.slice(0,8)}<p>{r.minimal_note}</p></td>
                       <td className="muted">{r.district_id} · {(r.evidence_types || []).join(', ')}</td>
                       <td>
                         <div className="row gap-2 wrap">
                           <span className="tag tag-pending">{r.status}</span>
-                          <button type="button" className="btn btn-sm btn-primary" onClick={() => act('prop_verif', r.id, 'verify')}>Verify</button>
-                          <button type="button" className="btn btn-sm btn-danger" onClick={() => act('prop_verif', r.id, 'reject')}>Reject</button>
+                          {r.status==='verified'?<button type="button" className="btn" onClick={()=>act('prop_verif',r.id,'revoke')}><LocalLabel text={"Revoke"}/></button>:<><button type="button" className="btn" onClick={()=>act('prop_verif',r.id,'info_required')}><LocalLabel text={"Request information"}/></button><button type="button" className="btn btn-sm btn-primary" onClick={() => act('prop_verif', r.id, 'verify')}><LocalLabel text={"Verify"}/></button>
+                          <button type="button" className="btn btn-sm btn-danger" onClick={() => act('prop_verif', r.id, 'reject')}><LocalLabel text={"Reject"}/></button></>}
                         </div>
                       </td>
                     </tr>
@@ -882,8 +898,9 @@ export function AdminConsoleClient({
                       <td>
                         <div className="row gap-2 wrap">
                           <span className="tag tag-pending">{r.status}</span>
-                          <button type="button" className="btn btn-sm btn-primary" onClick={() => act('business', r.id, 'approve')}>Approve</button>
-                          <button type="button" className="btn btn-sm btn-danger" onClick={() => act('business', r.id, 'reject')}>Reject</button>
+                          <button type="button" className="btn btn-sm btn-primary" onClick={() => act('business', r.id, 'approve')}><LocalLabel text={"Approve"}/></button>
+                          <button type="button" className="btn btn-sm btn-danger" onClick={() => act('business', r.id, 'info_required')}><LocalLabel text={"Request information"}/></button>
+                          <button type="button" className="btn btn-sm btn-danger" onClick={() => act('business', r.id, 'reject')}><LocalLabel text={"Reject"}/></button>
                         </div>
                       </td>
                     </tr>
@@ -908,6 +925,11 @@ export function AdminConsoleClient({
                     </tr>
                   ))}
 
+                  {!loading && tab==='tickets'&&queues.tickets?.map(t=><tr key={t.id}>
+                    <td>{t.category}</td><td>{t.subject}<p>{t.body}</p></td><td>{t.status}</td><td>
+                    <button className="btn btn-sm" onClick={()=>act('tickets',t.id,'in_progress')}>Start review</button>
+                    <button className="btn btn-primary btn-sm" onClick={()=>act('tickets',t.id,'resolved')}>Resolve</button></td>
+                  </tr>)}
                   {!loading && tab === 'deletions' && queues.deletions.map((r) => (
                     <tr key={r.id}>
                       <td className="bold">{r.receipt_code}</td>
@@ -942,7 +964,7 @@ export function AdminConsoleClient({
               </button>
             </div>
             <label className="col gap-1">
-              <span className="field-label">Full name</span>
+              <span className="field-label"><LocalLabel text={"Full name"}/></span>
               <input className="input" value={newName} onChange={(e) => setNewName(e.target.value)} required placeholder="e.g. Ruwan Silva" />
             </label>
             <label className="col gap-1">

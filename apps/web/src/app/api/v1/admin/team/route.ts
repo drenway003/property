@@ -1,3 +1,5 @@
+import {localSandbox} from '@/lib/sandbox';
+import {testTeam} from '@/lib/test-team';
 import { NextRequest, NextResponse } from 'next/server';
 import { normalizeSriLankanPhone } from '@property-book/contracts';
 import {
@@ -23,6 +25,7 @@ export async function GET(req: NextRequest) {
   const auth = await requireStaff(req, ['super_admin', 'central_admin']);
   if ('response' in auth) return auth.response;
   const actor = auth.user;
+  if(localSandbox(req))return testTeam(req,actor);
 
   const sb = createServerAdminSupabaseClient();
   if (!sb) return NextResponse.json({ error: 'SUPABASE_NOT_CONFIGURED' }, { status: 503, headers: NO_STORE });
@@ -33,7 +36,7 @@ export async function GET(req: NextRequest) {
     .order('granted_at', { ascending: true });
 
   if (staffErr) {
-    return NextResponse.json({ error: 'DB_ERROR', message: staffErr.message }, { status: 500, headers: NO_STORE });
+    return NextResponse.json({ error: 'DB_ERROR', message: 'Unable to complete the request. Please try again.' }, { status: 500, headers: NO_STORE });
   }
 
   const staffProfileIds = (staffRows || []).map((s) => s.profile_id);
@@ -102,6 +105,7 @@ export async function POST(req: NextRequest) {
   const auth = await requireStaff(req, ['super_admin', 'central_admin']);
   if ('response' in auth) return auth.response;
   const actor = auth.user;
+  if(localSandbox(req))return testTeam(req,actor);
 
   const sb = createServerAdminSupabaseClient();
   if (!sb) return NextResponse.json({ error: 'SUPABASE_NOT_CONFIGURED' }, { status: 503, headers: NO_STORE });
@@ -124,6 +128,7 @@ export async function POST(req: NextRequest) {
   };
   try {
     body = await req.json();
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return NextResponse.json({ error: 'INVALID_BODY' }, { status: 422 });
   } catch {
     return NextResponse.json({ error: 'INVALID_BODY' }, { status: 422, headers: NO_STORE });
   }
@@ -140,7 +145,7 @@ export async function POST(req: NextRequest) {
     const rawPhone = String(body.phone || '').trim();
     const password = String(body.password || '');
     const targetRole = String(body.staff_role || '').trim() as StaffRole;
-    const lang = ['en', 'si', 'ta'].includes(String(body.language || 'en')) ? String(body.language) : 'en';
+    const lang = ['en', 'si', 'ta'].includes(String(body.language)) ? String(body.language) : 'en';
 
     if (fullName.length < 2 || fullName.length > 100) {
       return NextResponse.json({ error: 'INVALID_NAME', message: 'Enter staff member full name (2–100 characters).' }, { status: 422, headers: NO_STORE });
@@ -240,7 +245,7 @@ export async function POST(req: NextRequest) {
     if (profErr || !profile?.id) {
       await sb.auth.admin.deleteUser(authUserId).catch(() => undefined);
       return NextResponse.json(
-        { error: 'PROFILE_CREATE_FAILED', message: profErr?.message || 'Could not create staff profile.' },
+        { error: 'PROFILE_CREATE_FAILED', message: 'Could not create staff profile.' },
         { status: 500, headers: NO_STORE }
       );
     }
@@ -267,28 +272,36 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    async function undoAssignments(){
+      const removed = await sb!.from('staff_accounts').delete().eq('id',staffRow!.id);
+      if (!removed.error) {
+        await sb!.from('profiles').delete().eq('id',profile!.id);
+        await sb!.auth.admin.deleteUser(authUserId);
+      }
+      return NextResponse.json({error:'ASSIGNMENT_FAILED',message:'Staff setup failed. Reload to verify the team.'},{status:503,headers:NO_STORE});
+    }
     // 4. Assign districts & permissions
     if (safeDistricts.length > 0) {
-      await sb.from('admin_districts').insert(
+      if ((await sb.from('admin_districts').insert(
         safeDistricts.map((district_id) => ({
           staff_id: staffRow.id,
           district_id,
           assigned_by: actor.staff_id,
         }))
-      );
+      )).error) return undoAssignments();
     }
     if (safePermissions.length > 0) {
-      await sb.from('admin_permissions').insert(
+      if ((await sb.from('admin_permissions').insert(
         safePermissions.map((permission) => ({
           staff_id: staffRow.id,
           permission,
           granted_by: actor.staff_id,
         }))
-      );
+      )).error) return undoAssignments();
     }
 
     // 5. Append-only audit log
-    await sb.from('audit_logs').insert({
+    if ((await sb.from('audit_logs').insert({
       actor_profile_id: actor.id,
       actor_staff_id: actor.staff_id,
       action: 'staff.created',
@@ -301,7 +314,7 @@ export async function POST(req: NextRequest) {
         districts: safeDistricts,
         permissions: safePermissions,
       },
-    });
+    })).error) return NextResponse.json({ error: 'STAFF_WRITE_FAILED', message: 'A staff update failed. Reload and check the account before retrying.' }, {status:503,headers:NO_STORE});
 
     return NextResponse.json(
       {
@@ -358,9 +371,9 @@ export async function POST(req: NextRequest) {
       );
     }
     const { error } = await sb.from('staff_accounts').update({ staff_role: nextRole }).eq('id', targetStaffId);
-    if (error) return NextResponse.json({ error: 'DB_ERROR', message: error.message }, { status: 500, headers: NO_STORE });
+    if (error) return NextResponse.json({ error: 'DB_ERROR', message: 'Unable to complete the request. Please try again.' }, { status: 500, headers: NO_STORE });
 
-    await sb.from('audit_logs').insert({
+    if ((await sb.from('audit_logs').insert({
       actor_profile_id: actor.id,
       actor_staff_id: actor.staff_id,
       action: 'staff.update_role',
@@ -369,7 +382,7 @@ export async function POST(req: NextRequest) {
       reason,
       old_values: { staff_role: currentRole },
       new_values: { staff_role: nextRole },
-    });
+    })).error) return NextResponse.json({ error: 'STAFF_WRITE_FAILED', message: 'A staff update failed. Reload and check the account before retrying.' }, {status:503,headers:NO_STORE});
     return NextResponse.json({ ok: true, staff_role: nextRole }, { headers: NO_STORE });
   }
 
@@ -379,10 +392,10 @@ export async function POST(req: NextRequest) {
     if (!distExists) {
       return NextResponse.json({ error: 'INVALID_DISTRICT', message: 'Unknown district.' }, { status: 422, headers: NO_STORE });
     }
-    await sb
+    if ((await sb
       .from('admin_districts')
-      .upsert({ staff_id: targetStaffId, district_id: districtId, assigned_by: actor.staff_id }, { onConflict: 'staff_id,district_id' });
-    await sb.from('audit_logs').insert({
+      .upsert({ staff_id: targetStaffId, district_id: districtId, assigned_by: actor.staff_id }, { onConflict: 'staff_id,district_id' })).error) return NextResponse.json({ error: 'STAFF_WRITE_FAILED', message: 'A staff update failed. Reload and check the account before retrying.' }, {status:503,headers:NO_STORE});
+    if ((await sb.from('audit_logs').insert({
       actor_profile_id: actor.id,
       actor_staff_id: actor.staff_id,
       action: 'staff.assign_district',
@@ -390,14 +403,14 @@ export async function POST(req: NextRequest) {
       object_id: targetStaffId,
       district_id: districtId,
       reason,
-    });
+    })).error) return NextResponse.json({ error: 'STAFF_WRITE_FAILED', message: 'A staff update failed. Reload and check the account before retrying.' }, {status:503,headers:NO_STORE});
     return NextResponse.json({ ok: true }, { headers: NO_STORE });
   }
 
   if (action === 'remove_district' && body.district_id) {
     const districtId = String(body.district_id).trim();
-    await sb.from('admin_districts').delete().eq('staff_id', targetStaffId).eq('district_id', districtId);
-    await sb.from('audit_logs').insert({
+    if ((await sb.from('admin_districts').delete().eq('staff_id', targetStaffId).eq('district_id', districtId)).error) return NextResponse.json({ error: 'STAFF_WRITE_FAILED', message: 'A staff update failed. Reload and check the account before retrying.' }, {status:503,headers:NO_STORE});
+    if ((await sb.from('audit_logs').insert({
       actor_profile_id: actor.id,
       actor_staff_id: actor.staff_id,
       action: 'staff.remove_district',
@@ -405,7 +418,7 @@ export async function POST(req: NextRequest) {
       object_id: targetStaffId,
       district_id: districtId,
       reason,
-    });
+    })).error) return NextResponse.json({ error: 'STAFF_WRITE_FAILED', message: 'A staff update failed. Reload and check the account before retrying.' }, {status:503,headers:NO_STORE});
     return NextResponse.json({ ok: true }, { headers: NO_STORE });
   }
 
@@ -414,10 +427,10 @@ export async function POST(req: NextRequest) {
     if (!VALID_PERMISSIONS.has(permission)) {
       return NextResponse.json({ error: 'INVALID_PERMISSION', message: 'Unknown permission.' }, { status: 422, headers: NO_STORE });
     }
-    await sb
+    if ((await sb
       .from('admin_permissions')
-      .upsert({ staff_id: targetStaffId, permission, granted_by: actor.staff_id }, { onConflict: 'staff_id,permission' });
-    await sb.from('audit_logs').insert({
+      .upsert({ staff_id: targetStaffId, permission, granted_by: actor.staff_id }, { onConflict: 'staff_id,permission' })).error) return NextResponse.json({ error: 'STAFF_WRITE_FAILED', message: 'A staff update failed. Reload and check the account before retrying.' }, {status:503,headers:NO_STORE});
+    if ((await sb.from('audit_logs').insert({
       actor_profile_id: actor.id,
       actor_staff_id: actor.staff_id,
       action: 'staff.grant_permission',
@@ -425,14 +438,14 @@ export async function POST(req: NextRequest) {
       object_id: targetStaffId,
       reason,
       new_values: { permission },
-    });
+    })).error) return NextResponse.json({ error: 'STAFF_WRITE_FAILED', message: 'A staff update failed. Reload and check the account before retrying.' }, {status:503,headers:NO_STORE});
     return NextResponse.json({ ok: true }, { headers: NO_STORE });
   }
 
   if (action === 'revoke_permission' && body.permission) {
     const permission = String(body.permission).trim();
-    await sb.from('admin_permissions').delete().eq('staff_id', targetStaffId).eq('permission', permission);
-    await sb.from('audit_logs').insert({
+    if ((await sb.from('admin_permissions').delete().eq('staff_id', targetStaffId).eq('permission', permission)).error) return NextResponse.json({ error: 'STAFF_WRITE_FAILED', message: 'A staff update failed. Reload and check the account before retrying.' }, {status:503,headers:NO_STORE});
+    if ((await sb.from('audit_logs').insert({
       actor_profile_id: actor.id,
       actor_staff_id: actor.staff_id,
       action: 'staff.revoke_permission',
@@ -440,49 +453,49 @@ export async function POST(req: NextRequest) {
       object_id: targetStaffId,
       reason,
       old_values: { permission },
-    });
+    })).error) return NextResponse.json({ error: 'STAFF_WRITE_FAILED', message: 'A staff update failed. Reload and check the account before retrying.' }, {status:503,headers:NO_STORE});
     return NextResponse.json({ ok: true }, { headers: NO_STORE });
   }
 
   if (action === 'suspend_staff') {
     const nowIso = new Date().toISOString();
-    await sb.from('staff_accounts').update({ active: false, revoked_at: nowIso }).eq('id', targetStaffId);
-    await sb.from('user_sessions').update({ revoked_at: nowIso }).eq('profile_id', targetStaff.profile_id).is('revoked_at', null);
-    await sb.from('audit_logs').insert({
+    if ((await sb.from('staff_accounts').update({ active: false, revoked_at: nowIso }).eq('id', targetStaffId)).error) return NextResponse.json({ error: 'STAFF_WRITE_FAILED', message: 'A staff update failed. Reload and check the account before retrying.' }, {status:503,headers:NO_STORE});
+    if ((await sb.from('user_sessions').update({ revoked_at: nowIso }).eq('profile_id', targetStaff.profile_id).is('revoked_at', null)).error) return NextResponse.json({ error: 'STAFF_WRITE_FAILED', message: 'A staff update failed. Reload and check the account before retrying.' }, {status:503,headers:NO_STORE});
+    if ((await sb.from('audit_logs').insert({
       actor_profile_id: actor.id,
       actor_staff_id: actor.staff_id,
       action: 'staff.suspended',
       object_type: 'staff_account',
       object_id: targetStaffId,
       reason,
-    });
+    })).error) return NextResponse.json({ error: 'STAFF_WRITE_FAILED', message: 'A staff update failed. Reload and check the account before retrying.' }, {status:503,headers:NO_STORE});
     return NextResponse.json({ ok: true, active: false }, { headers: NO_STORE });
   }
 
   if (action === 'reactivate_staff') {
-    await sb.from('staff_accounts').update({ active: true, revoked_at: null }).eq('id', targetStaffId);
-    await sb.from('audit_logs').insert({
+    if ((await sb.from('staff_accounts').update({ active: true, revoked_at: null }).eq('id', targetStaffId)).error) return NextResponse.json({ error: 'STAFF_WRITE_FAILED', message: 'A staff update failed. Reload and check the account before retrying.' }, {status:503,headers:NO_STORE});
+    if ((await sb.from('audit_logs').insert({
       actor_profile_id: actor.id,
       actor_staff_id: actor.staff_id,
       action: 'staff.reactivated',
       object_type: 'staff_account',
       object_id: targetStaffId,
       reason,
-    });
+    })).error) return NextResponse.json({ error: 'STAFF_WRITE_FAILED', message: 'A staff update failed. Reload and check the account before retrying.' }, {status:503,headers:NO_STORE});
     return NextResponse.json({ ok: true, active: true }, { headers: NO_STORE });
   }
 
   if (action === 'revoke_sessions') {
     const nowIso = new Date().toISOString();
-    await sb.from('user_sessions').update({ revoked_at: nowIso }).eq('profile_id', targetStaff.profile_id).is('revoked_at', null);
-    await sb.from('audit_logs').insert({
+    if ((await sb.from('user_sessions').update({ revoked_at: nowIso }).eq('profile_id', targetStaff.profile_id).is('revoked_at', null)).error) return NextResponse.json({ error: 'STAFF_WRITE_FAILED', message: 'A staff update failed. Reload and check the account before retrying.' }, {status:503,headers:NO_STORE});
+    if ((await sb.from('audit_logs').insert({
       actor_profile_id: actor.id,
       actor_staff_id: actor.staff_id,
       action: 'staff.sessions_revoked',
       object_type: 'staff_account',
       object_id: targetStaffId,
       reason,
-    });
+    })).error) return NextResponse.json({ error: 'STAFF_WRITE_FAILED', message: 'A staff update failed. Reload and check the account before retrying.' }, {status:503,headers:NO_STORE});
     return NextResponse.json({ ok: true }, { headers: NO_STORE });
   }
 
@@ -501,21 +514,21 @@ export async function POST(req: NextRequest) {
       email_confirm: true,
     });
     if (updErr) {
-      return NextResponse.json({ error: 'PASSWORD_RESET_FAILED', message: updErr.message }, { status: 500, headers: NO_STORE });
+      return NextResponse.json({ error: 'PASSWORD_RESET_FAILED', message: 'Unable to reset password.' }, { status: 500, headers: NO_STORE });
     }
-    await sb
+    if ((await sb
       .from('user_sessions')
       .update({ revoked_at: new Date().toISOString() })
       .eq('profile_id', targetStaff.profile_id)
-      .is('revoked_at', null);
-    await sb.from('audit_logs').insert({
+      .is('revoked_at', null)).error) return NextResponse.json({ error: 'STAFF_WRITE_FAILED', message: 'A staff update failed. Reload and check the account before retrying.' }, {status:503,headers:NO_STORE});
+    if ((await sb.from('audit_logs').insert({
       actor_profile_id: actor.id,
       actor_staff_id: actor.staff_id,
       action: 'staff.password_reset',
       object_type: 'staff_account',
       object_id: targetStaffId,
       reason,
-    });
+    })).error) return NextResponse.json({ error: 'STAFF_WRITE_FAILED', message: 'A staff update failed. Reload and check the account before retrying.' }, {status:503,headers:NO_STORE});
     return NextResponse.json({ ok: true }, { headers: NO_STORE });
   }
 

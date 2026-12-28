@@ -1,4 +1,5 @@
 'use client';
+import {LocalLabel} from '@/components/LocalLabel';
 
 import React, { useEffect, useState } from 'react';
 import { formatLkrPrice, type PublicListing } from '@property-book/contracts';
@@ -78,7 +79,7 @@ export function ContactSheet({ listing, initialChannel, onClose }: ContactSheetP
 
         <div className="row gap-3" style={{ padding: 10, border: '1px solid var(--c-border)', borderRadius: 'var(--radius)' }}>
           <div className="photo" style={{ width: 64, height: 52, borderRadius: 12, flex: 'none' }}>
-            Photo
+            <LocalLabel text={"Photo"}/>
           </div>
           <div className="grow col">
             <span className="sm bold">{listing.title}</span>
@@ -128,7 +129,7 @@ export function ContactSheet({ listing, initialChannel, onClose }: ContactSheetP
             </div>
 
             <div className="col gap-2">
-              <a
+              {contact.whatsapp_href&&<a
                 href={waHref}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -136,11 +137,11 @@ export function ContactSheet({ listing, initialChannel, onClose }: ContactSheetP
               >
                 <IconWhatsApp size={18} />
                 Open WhatsApp
-              </a>
-              <a href={contact.tel_href} className="btn btn-block">
+              </a>}
+              {contact.tel_href&&<a href={contact.tel_href} className="btn btn-block">
                 <IconPhone size={18} />
                 Call {contact.phone_display}
-              </a>
+              </a>}
             </div>
             <p className="xs muted" style={{ textAlign: 'center' }}>
               WhatsApp opens with this message ready. Nothing is sent until you press send.

@@ -80,9 +80,11 @@ export interface PublicListing {
   land_perches: number | null;
   furnishing: 'unfurnished' | 'semi_furnished' | 'furnished' | null;
   attributes: {
+    summary?: Record<string,string>;
     water?: string;
     main_road_distance?: string;
     photo_count?: number;
+    processed_photos?: boolean;
     deed?: string;
     min_stay?: string;
     suitability?: string[];

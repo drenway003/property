@@ -1,4 +1,5 @@
 'use client';
+import {LocalLabel} from '@/components/LocalLabel';
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -42,6 +43,11 @@ export function FeedClient({
   const [minPrice, setMinPrice] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
   const [minBeds, setMinBeds] = useState<number>(0);
+  const [amenities,setAmenities]=useState<Record<string,string>>({});
+  const facets=useMemo(()=>{
+    const keys=['Property subtype','Water supply','Water bill','Electricity connection','Electricity bill','Internet bill','Parking arrangement','Parking cover','Furnishing level','Air conditioning','Lift','Kitchen','Attached bathroom','Meals included','Pets allowed','Backup power','Sharing price basis'];
+    return keys.map(key=>({key,options:Array.from(new Set(initialListings.map(l=>l.attributes?.summary?.[key]).filter((v):v is string=>!!v))).sort()})).filter(f=>f.options.length);
+  },[initialListings]);
   const [parking, setParking] = useState(false);
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [recent7d, setRecent7d] = useState(false);
@@ -53,7 +59,7 @@ export function FeedClient({
     (minPrice ? 1 : 0) +
     (maxPrice ? 1 : 0) +
     (minBeds > 0 ? 1 : 0) +
-    (parking ? 1 : 0) +
+    Object.values(amenities).filter(Boolean).length + (parking ? 1 : 0) +
     (verifiedOnly ? 1 : 0) +
     (recent7d ? 1 : 0);
 
@@ -67,6 +73,7 @@ export function FeedClient({
     if (minPrice) out = out.filter((l) => l.price_minor >= Number(minPrice) * 100);
     if (maxPrice) out = out.filter((l) => l.price_minor <= Number(maxPrice) * 100);
     if (minBeds > 0) out = out.filter((l) => (l.bedrooms ?? 0) >= minBeds);
+    for(const [key,value] of Object.entries(amenities))if(value)out=out.filter(l=>l.attributes?.summary?.[key]===value);
     if (parking) out = out.filter((l) => (l.parking_spots ?? 0) >= 1);
     if (verifiedOnly) out = out.filter((l) => l.property_verified);
     if (recent7d) {
@@ -78,7 +85,7 @@ export function FeedClient({
     else if (sort === 'confirmed') out.sort((a, b) => new Date(b.confirmed_at).getTime() - new Date(a.confirmed_at).getTime());
     else out.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
     return out;
-  }, [initialListings, listingType, category, district, minPrice, maxPrice, minBeds, parking, verifiedOnly, recent7d, sort]);
+  }, [initialListings, listingType, category, district, minPrice, maxPrice, minBeds, amenities, parking, verifiedOnly, recent7d, sort]);
 
   const clearAll = () => {
     setListingType('all');
@@ -87,7 +94,7 @@ export function FeedClient({
     setMinPrice('');
     setMaxPrice('');
     setMinBeds(0);
-    setParking(false);
+    setAmenities({});setParking(false);
     setVerifiedOnly(false);
     setRecent7d(false);
   };
@@ -115,6 +122,9 @@ export function FeedClient({
           { id: 'annex', label: t.catAnnex, icon: <IconBuilding size={18} /> },
         ];
 
+  for(const l of initialListings){
+    if((listingType==='all'||listingType===l.listing_type)&&!categoryChips.some(c=>c.id===l.category_id))categoryChips.push({id:l.category_id as PropertyCategory,label:l.category_id.replaceAll('_',' '),icon:<IconGrid size={18}/>});
+  }
   const filterControls = (
     <>
       <div className="row between">
@@ -129,6 +139,8 @@ export function FeedClient({
         </button>
       </div>
 
+      {!!facets.length&&<details className="col gap-2"><summary className="bold"><LocalLabel text={"Facilities and utilities"}/></summary>
+      {facets.map(({key,options})=><label key={key}>{key}<select className="field" value={amenities[key]||''} onChange={e=>setAmenities({...amenities,[key]:e.target.value})}><option value="">Any</option>{options.map(v=><option key={v}>{v}</option>)}</select></label>)}</details>}
       <div className="col gap-1">
         <label htmlFor="flt-district" className="field-label">
           District
@@ -205,7 +217,7 @@ export function FeedClient({
             className="sr-only"
           />
           <span className={`check-box ${verifiedOnly ? 'on' : ''}`}>{verifiedOnly && <IconCheck size={12} />}</span>
-          Verified properties only
+          <LocalLabel text={"Verified properties only"}/>
         </label>
         <label className="check">
           <input
@@ -221,7 +233,7 @@ export function FeedClient({
 
       <div className="col gap-1">
         <label htmlFor="flt-sort" className="field-label">
-          Sort by
+          <LocalLabel text={"Sort by"}/>
         </label>
         <select
           id="flt-sort"
@@ -229,7 +241,7 @@ export function FeedClient({
           value={sort}
           onChange={(e) => setSort(e.target.value as typeof sort)}
         >
-          <option value="newest">Newest first</option>
+          <option value="newest"><LocalLabel text={"Newest first"}/></option>
           <option value="confirmed">Recently confirmed</option>
           <option value="price_asc">Price: low to high</option>
           <option value="price_desc">Price: high to low</option>

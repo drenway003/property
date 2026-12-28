@@ -1,4 +1,6 @@
 'use client';
+import {LocalLabel} from '@/components/LocalLabel';
+import {usePostingOptions} from '@/components/usePostingOptions';
 
 import React from 'react';
 import Link from 'next/link';
@@ -7,6 +9,7 @@ import { BottomNav, TopBar } from './TopBar';
 import { IconShieldCheck } from './Icons';
 
 export function ProfileClient() {
+  const options=usePostingOptions();
   const { user, authLoading, clearSession, locale, setLocale, savedIds, showToast } = useAppState();
 
   return (
@@ -28,7 +31,7 @@ export function ProfileClient() {
             </span>
           </div>
           {!user ? (
-            <Link href="/auth" className="btn btn-primary btn-sm">Log in</Link>
+            <Link href="/auth" className="btn btn-primary btn-sm"><LocalLabel text={"Log in"}/></Link>
           ) : (
             <button
               type="button"
@@ -47,53 +50,38 @@ export function ProfileClient() {
         <div className="menu">
           <Link href="/post" className="menu-row go">
             <div className="grow">
-              <span>Post a property</span>
+              <span><LocalLabel text={"Post a property"}/></span>
               <span className="sub">8-step wizard with room sharing</span>
             </div>
           </Link>
           <Link href="/my-listings" className="menu-row go">
             <div className="grow">
-              <span>My listings</span>
+              <span><LocalLabel text={"My listings"}/></span>
               <span className="sub">Edit details, pause, mark sold/rented, or remove</span>
             </div>
           </Link>
-          <Link href="/post" className="menu-row go">
+          {options?.require_nic&&<Link href="/identity" className="menu-row go">
             <IconShieldCheck size={18} />
             <div className="grow">
               <span>Identity verification (blue badge)</span>
               <span className="sub">Required before your first public listing</span>
             </div>
-          </Link>
-          <button
-            type="button"
-            className="menu-row go"
-            onClick={() => {
-              if (!user) {
-                showToast('Sign in first to enroll a business profile');
-                return;
-              }
-              showToast('Business enrollment workflow coming next');
-            }}
-          >
-            <div className="grow">
-              <span>{user?.business ? 'Manage business profile' : 'Become a business'}</span>
-              <span className="sub">Same account, keeps all history and listings</span>
-            </div>
-          </button>
+          </Link>}
+          <Link href="/business" className="menu-row go"><div className="grow"><LocalLabel text={"Business profile"}/><span className="sub">Individual or registered company · {user?.business_status || "Apply"}</span></div></Link>
           <Link href="/saved" className="menu-row go">
-            <span>Saved properties</span>
+            <span><LocalLabel text={"Saved properties"}/></span>
             <span className="val">{savedIds.length}</span>
           </Link>
         </div>
 
         <Link href="/settings" className="menu-row go card" style={{ borderRadius: 'var(--radius)' }}>
           <div className="grow">
-            <span>Settings</span>
+            <span><LocalLabel text={"Settings"}/></span>
             <span className="sub">Profile, contact choices, notifications, sessions</span>
           </div>
         </Link>
 
-        <div className="overline">Language</div>
+        <div className="overline"><LocalLabel text={"Language"}/></div>
         <div className="card pad row gap-2 wrap">
           {(['en', 'si', 'ta'] as const).map((l) => (
             <button key={l} type="button" className={`chip chip-lg ${locale === l ? 'on' : ''}`} onClick={() => setLocale(l)}>
@@ -104,6 +92,7 @@ export function ProfileClient() {
 
         <div className="overline" id="notifications">Privacy &amp; controls</div>
         <div className="menu">
+          <Link className="menu-row go" href="/notifications"><LocalLabel text={"Notifications and support"}/></Link>
           <Link href="/safety" className="menu-row go">
             <span>Safety guidelines</span>
           </Link>
@@ -111,7 +100,7 @@ export function ProfileClient() {
             <span>Privacy notice &amp; data retention</span>
           </Link>
           <Link href="/account/delete" className="menu-row danger go">
-            <span>Delete account</span>
+            <span><LocalLabel text={"Delete account"}/></span>
             <span className="sub">Permanent erasure, not deactivation</span>
           </Link>
         </div>

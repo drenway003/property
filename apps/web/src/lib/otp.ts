@@ -31,6 +31,7 @@ export function isSandboxSmsMode(): boolean {
 }
 
 export function shouldExposeSandboxOtp(): boolean {
+  if (process.env.NODE_ENV === 'production' && process.env.PB_TEST_ENVIRONMENT !== 'true') return false;
   if (!isSandboxSmsMode()) return false;
   if (process.env.EXPOSE_SANDBOX_OTP === 'false') return false;
   return true;

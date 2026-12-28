@@ -1,4 +1,5 @@
 'use client';
+import {LocalLabel} from '@/components/LocalLabel';
 
 import React, { useState } from 'react';
 import Link from 'next/link';
@@ -47,9 +48,9 @@ export default function DeletionStatusPage() {
 
       <main className="pb-narrow page-pad col gap-4">
         <form className="card pad col gap-3" onSubmit={check}>
-          <h1 className="md bold">Check your deletion receipt</h1>
+          <h1 className="md bold"><LocalLabel text={"Check your deletion receipt"}/></h1>
           <label className="col gap-1">
-            <span className="field-label">Receipt code</span>
+            <span className="field-label"><LocalLabel text={"Receipt code"}/></span>
             <input className="input" placeholder="DEL-XXXXXXXX" value={receipt} onChange={(e) => setReceipt(e.target.value)} required />
           </label>
           {error && <div className="notice notice-danger">{error}</div>}
