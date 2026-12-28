@@ -171,7 +171,7 @@ export function AuthClient({demo=false}:{demo?:boolean}) {
         </div>
 
         <div className="notice notice-info">
-          {demo?<span>Sandbox only. Use the preset test number. No SMS is sent. Your 30-minute preview cannot publish or change real accounts.</span>:<span>One account for buyers, tenants, owners, and businesses.</span>}
+          {demo?<span><LocalLabel text={"Sandbox only. Use the preset test number. No SMS is sent. Your 30-minute preview cannot publish or change real accounts."}/></span>:<span>One account for buyers, tenants, owners, and businesses.</span>}
         </div>
 
 
@@ -183,7 +183,7 @@ export function AuthClient({demo=false}:{demo?:boolean}) {
               <div className="notice notice-success col gap-2" role="status">
                 <div className="row between" style={{ width: '100%' }}>
                   <span>
-                    <strong>Sandbox code (no SMS sent):</strong>{' '}
+                    <strong><LocalLabel text={"Sandbox code (no SMS sent):"}/></strong>{' '}
                     <span className="lg bold" style={{ letterSpacing: '0.18em' }}>{sandboxOtp}</span>
                   </span>
                   <button

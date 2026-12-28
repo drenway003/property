@@ -14,7 +14,21 @@ export async function PATCH(req:NextRequest,{params}:{params:Promise<{id:string}
  const row=local?sandbox.listings.get(id):(await db?.from('listings').select('owner_profile_id,status,attributes,updated_at').eq('id',id).maybeSingle())?.data;
  if(!row||auth.user.id!==row.owner_profile_id||!['draft','rejected','expired'].includes(row.status))return fail('Choose an editable draft.',403);
  const count=local?sandbox.images.get(id)?.size:(await db!.from('listing_media').select('id',{count:'exact',head:true}).eq('listing_id',id).eq('exif_stripped',true).in('moderation_status',['pending','approved'])).count;
- const {from,to,total}=await req.json().catch(()=>null)||{};
+ const {from,to,total,remove}=await req.json().catch(()=>null)||{};
+ if(remove===true){
+   if(!count||total!==count||!Number.isInteger(from)||from<0||from>=count)return fail("Refresh the gallery.",409);
+   if(!local){
+     const result=await db!.rpc("detach_draft_photo",{p_listing:id,p_owner:auth.user.id,p_position:from,p_total:count});
+     if(result.error||result.data!==count-1)return fail("Reload the draft and retry.",409);
+   }else{
+     const gallery=sandbox.images.get(id)!;
+     const order=Array.from({length:count},(_,i)=>row.attributes?.photo_order?.[i]??i);
+     const [removed]=order.splice(from,1);
+     gallery.delete([...gallery.keys()][removed]);
+     row.attributes={...row.attributes,photo_order:order.map(v=>v>removed?v-1:v),photo_count:count-1};
+   }
+   return NextResponse.json({count:count-1});
+ }
  if(!count||count!==total||count>15||![from,to].every(x=>Number.isInteger(x)&&x>=0&&x<count))return fail('Reload to check the current photos.',409);
  const order=Array.from({length:count},(_,i)=>row.attributes?.photo_order?.[i]??i);
  order.splice(to,0,order.splice(from,1)[0]);

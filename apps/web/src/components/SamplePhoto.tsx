@@ -1,3 +1,4 @@
+import {LocalLabel} from '@/components/LocalLabel';
 import pic0 from './samples/1.webp';
 import pic1 from './samples/2.webp';
 import pic2 from './samples/3.webp';
@@ -11,6 +12,6 @@ export function sampleFor(id:string){
 export function SamplePhoto({src}:{src:string}){
   return <div className="col gap-2">
     <img className="pb-detail-image" src={src} alt="AI-generated sample property"/>
-    <span className="sm muted">Demo listing · AI-generated image</span>
+    <span className="sm muted"><LocalLabel text={"Demo listing · AI-generated image"}/></span>
   </div>;
 }

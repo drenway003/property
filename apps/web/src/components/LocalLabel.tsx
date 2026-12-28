@@ -1,6 +1,19 @@
 'use client';
 import {useAppState} from './AppState';
 const translations:Record<string,[string,string]>={
+"Terms of Use":["භාවිත නියමයන්","பயன்பாட்டு விதிமுறைகள்"],
+"Draft terms (legal review pending)":["කෙටුම්පතකි. නීතිමය සමාලෝචනය අවසන් නැත.","வரைவு. சட்ட மீளாய்வு இன்னும் முடியவில்லை."],
+"Property Book connects property seekers and advertisers across Sri Lanka. Final terms must be reviewed by Sri Lankan counsel before public production launch.":["Property Book ශ්‍රී ලංකාවේ දේපළ සොයන අය හා දැන්වීම් පළ කරන්නන් සම්බන්ධ කරයි. මහජන භාවිතයට පෙර ශ්‍රී ලංකාවේ නීතිඥයෙකු අවසන් නියමයන් සමාලෝචනය කළ යුතුය.","இலங்கையில் சொத்து தேடுபவர்களையும் விளம்பரதாரர்களையும் Property Book இணைக்கிறது. பொதுப் பயன்பாட்டுக்கு முன் இலங்கைச் சட்டத்தரணி இறுதி விதிமுறைகளை மீளாய்வு செய்ய வேண்டும்."],
+"Marketplace rules":["දැන්වීම් සේවාවේ නීති","சந்தை விதிகள்"],
+"Property Book does not hold rent, deposits, or purchase money and does not act as an escrow.":["Property Book කුලී, අත්තිකාරම් හෝ මිලදී ගැනීමට ගෙවන මුදල් භාර නොගනී.","Property Book வாடகை, முற்பணம் அல்லது கொள்வனவுத் தொகையைப் பொறுப்பேற்று வைத்திருக்காது."],
+"Browsing, searching, calling, and WhatsApp contact remain free without compulsory registration.":["ලියාපදිංචි නොවී නොමිලේ දැන්වීම් බලන්න, සොයන්න, අමතන්න හෝ WhatsApp පණිවිඩ යවන්න.","பதிவு செய்யாமலே இலவசமாக விளம்பரங்களைப் பார்க்கலாம், தேடலாம், அழைக்கலாம் அல்லது WhatsApp மூலம் தொடர்பு கொள்ளலாம்."],
+"Every public listing requires moderation approval. Verification badges confirm checks only and cannot be purchased.":["සියලු දැන්වීම් පළ කිරීමට පෙර අනුමත කළ යුතුය. තහවුරු කිරීමේ සලකුණු මිලදී ගත නොහැක.","எல்லா விளம்பரங்களுக்கும் முன் அனுமதி தேவை. சரிபார்ப்புக் குறிகளை வாங்க முடியாது."],
+"Advertisers must post genuine, accurate, authorized properties only.":["පළ කිරීමට අවසර ඇති සැබෑ දේපළ ගැන නිවැරදි තොරතුරු පමණක් පළ කරන්න.","அனுமதி பெற்ற உண்மையான சொத்துகள் பற்றிய சரியான தகவல்களை மட்டும் வெளியிடுங்கள்."],
+"Sandbox code (no SMS sent):":["පරීක්ෂණ කේතය (SMS යවා නැත)","சோதனைக் குறியீடு (SMS அனுப்பப்படவில்லை)"],
+"Demo listing · AI-generated image":["ආදර්ශ දැන්වීම · කෘත්‍රිම බුද්ධියෙන් සෑදූ රූපයකි","மாதிரி விளம்பரம் · செயற்கை நுண்ணறிவால் உருவாக்கப்பட்ட படம்"],
+"Sandbox only. Use the preset test number. No SMS is sent. Your 30-minute preview cannot publish or change real accounts.":["පෙර සැකසූ අංකය පරීක්ෂණ සඳහා පමණි. SMS යවන්නේ නැත. මිනිත්තු 30 තුළ දැන්වීම් පළ කිරීමට හෝ සැබෑ ගිණුම් වෙනස් කිරීමට නොහැක.","முன்பே உள்ள எண்ணைச் சோதனைக்கு மட்டும் பயன்படுத்துங்கள். SMS அனுப்பப்படாது. 30 நிமிட முன்னோட்டத்தில் விளம்பரங்களை வெளியிடவோ உண்மையான கணக்குகளை மாற்றவோ முடியாது."],
+"Authenticator code":["සත්‍යාපන යෙදුමේ කේතය","அங்கீகாரச் செயலியின் குறியீடு"],
+
  "Log in": [
   "පිවිසෙන්න",
   "உள்நுழைக"

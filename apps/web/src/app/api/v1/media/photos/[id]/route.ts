@@ -69,6 +69,9 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{id:string}>
   }
   const {error}=await db!.from('listing_media').insert({listing_id:id,object_key:objectKey,perceptual_hash:hash,exif_stripped:true,
     size_bytes:bytes.length,mime_type:'image/webp',is_cover:existing.length===0,sort_order:existing.length});
-  if(error)return fail('Could not attach the photo.',409);
+  if(error){
+    await fetch(createR2PresignedUrl({method:'DELETE',bucketRole:'temp',objectKey}).url,{method:'DELETE'}).catch(()=>null);
+    return fail('Could not attach the photo.',409);
+  }
   return NextResponse.json({count:existing.length+1});
 }

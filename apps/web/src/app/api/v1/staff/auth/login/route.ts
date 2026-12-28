@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  let body: { totp?:string;email?: string; password?: string; portal?: string; turnstile_token?: string };
+  let body: { setupId?:string; totp?:string;email?: string; password?: string; portal?: string; turnstile_token?: string };
   try {
     body = await req.json();
   } catch {
@@ -132,7 +132,7 @@ export async function POST(req: NextRequest) {
   }
 
   let session: { access_token: string; refresh_token: string } | null = null;
-  let authUser: { id: string } | null = null;
+  let authUser: { id: string; app_metadata?:Record<string,unknown> } | null = null;
   let sawEmailNotConfirmed = false;
   let sawServiceError = false;
   let sawInvalidApiKey = false;
@@ -209,14 +209,35 @@ export async function POST(req: NextRequest) {
 
   const factor=sbPublic.auth.mfa;
   const listed=await factor.listFactors();
-  const enrolled=listed.data?.totp.find(f=>f.status==='verified');
-  if(enrolled||user.staff_mfa_enabled||process.env.REQUIRE_STAFF_MFA==='true'||process.env.NODE_ENV==='production'&&process.env.PB_TEST_ENVIRONMENT!=='true'){
+  let enrolled=listed.data?.totp.find(f=>f.status==='verified');
+  // Only new, explicitly provisioned staff may activate a first factor.
+  // Never issue a replacement for a verified or previously enrolled account.
+  if(!enrolled && !listed.error && !user.staff_mfa_enabled && authUser.app_metadata?.pb_staff_setup===true){
+    if(!body.setupId){
+      const setup=await factor.enroll({factorType:'totp',issuer:'Property Book'});
+      await sbPublic.auth.signOut({scope:'local'});
+      if(!setup.data)return NextResponse.json({message:'Unable to start setup. Contact your administrator.'},{status:409,headers:NO_STORE});
+      return NextResponse.json({error:'SETUP_SCAN',setupId:setup.data.id,qr:setup.data.totp.qr_code,
+        message:'Scan the QR code privately with your authenticator and enter its six-digit code.'},{status:403,headers:NO_STORE});
+    }
+    const pending=listed.data?.all.find(f=>f.id===body.setupId&&f.factor_type==='totp'&&f.status==='unverified');
+    if(!pending){
+      await sbPublic.auth.signOut({scope:'local'});
+      return NextResponse.json({error:'SETUP_EXPIRED',message:'Reload to restart setup.'},{status:403,headers:NO_STORE});
+    }
+    enrolled=pending as NonNullable<typeof listed.data>['totp'][number];
+  }
+  if(authUser.app_metadata?.pb_staff_setup===true||enrolled||user.staff_mfa_enabled||process.env.REQUIRE_STAFF_MFA==='true'||process.env.NODE_ENV==='production'&&process.env.PB_TEST_ENVIRONMENT!=='true'){
     const verified=enrolled&&/^\d{6}$/.test(body.totp||'')?await factor.challengeAndVerify({factorId:enrolled.id,code:body.totp!}):null;
     if(!verified?.data?.access_token){
       await sbPublic.auth.signOut({scope:'local'});
       return NextResponse.json({error:enrolled?'TOTP_REQUIRED':'MFA_SETUP_REQUIRED',message:enrolled?'Enter a current six-digit authenticator code.':'Staff MFA enrollment is required. Contact your administrator.'},{status:403,headers:NO_STORE});
     }
     data.session=verified.data;user.staff_mfa_enabled=true;
+    if(authUser.app_metadata?.pb_staff_setup===true){
+      const marked=await sbAdmin.from('staff_accounts').update({mfa_enabled:true}).eq('profile_id',user.id);
+      if(!marked.error)await sbAdmin.auth.admin.updateUserById(authUser.id,{app_metadata:{pb_staff_setup:false}});
+    }
   }
   await recordUserSession({ profileId: user.id, refreshToken: data.session.refresh_token, req });
   await sbAdmin.from('audit_logs').insert({

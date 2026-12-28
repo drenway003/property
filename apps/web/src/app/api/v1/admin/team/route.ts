@@ -207,6 +207,7 @@ export async function POST(req: NextRequest) {
       email,
       password,
       email_confirm: true,
+        app_metadata: { pb_staff_setup: true },
       user_metadata: {
         full_name: fullName,
         account_kind: 'staff',

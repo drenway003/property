@@ -1,3 +1,4 @@
+import {visibleListing} from './web-public';
 import {activeTestListings} from './local-feed';
 import {sandbox} from './sandbox';
 // Live Supabase data repository — ZERO hardcoded mock/fixture fallbacks.
@@ -169,7 +170,7 @@ export async function fetchListings(
     const { data, error } = await query.limit(100);
     if (error) return { listings: [], dbError: error.message };
 
-    const sanitized = ((data as PublicListing[]) || []).map((item) => sanitizePublicListingForMode(item, mode));
+    const sanitized = ((data as PublicListing[]) || []).filter(visibleListing).map((item) => sanitizePublicListingForMode(item, mode));
     return { listings: sanitized, dbError: null };
   } catch (e) {
     return { listings: [], dbError: (e as Error).message };
@@ -189,7 +190,7 @@ export async function fetchListingBySlug(
   try {
     const { data, error } = await sb.from('public_listings_view').select('*').eq('slug', slug).maybeSingle();
     if (error) return { listing: null, dbError: error.message };
-    if (!data) return { listing: null, dbError: null };
+    if (!data||!visibleListing(data)) return { listing: null, dbError: null };
     return { listing: sanitizePublicListingForMode(data as PublicListing, mode), dbError: null };
   } catch (e) {
     return { listing: null, dbError: (e as Error).message };
@@ -250,7 +251,7 @@ export async function fetchAdvertiserProfile(
       upheldScamReports = count ?? 0;
     }
 
-    const listings = ((listData as PublicListing[]) || []).map((l) => sanitizePublicListingForMode(l, mode));
+    const listings = ((listData as PublicListing[]) || []).filter(visibleListing).map((l) => sanitizePublicListingForMode(l, mode));
     return {
       profile: {
         ...(prof as Omit<PublicAdvertiserProfile, 'listings_renewed_on_time' | 'upheld_scam_reports'>),

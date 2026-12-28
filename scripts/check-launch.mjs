@@ -6,7 +6,7 @@ function check(label,ok){
  console.log(ok?'PASS':'BLOCKED',label);
  if(!ok)failures++;
 }
-for(const name of ['PB_TEST_ENVIRONMENT','PB_LOCAL_ONLY','EXPOSE_SANDBOX_OTP','ALLOW_DEV_ACCOUNT_SWITCHER']){
+for(const name of ['PB_DEMO_LOGIN','PB_TEST_ENVIRONMENT','PB_LOCAL_ONLY','EXPOSE_SANDBOX_OTP','ALLOW_DEV_ACCOUNT_SWITCHER']){
  check(name+' disabled',env[name]!=='true');
 }
 check('Supabase environment configured',Boolean(env.SUPABASE_URL&&env.SUPABASE_SECRET_KEY&&env.SUPABASE_PUBLISHABLE_KEY));

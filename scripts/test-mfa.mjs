@@ -17,12 +17,20 @@ function code(secret){
  const h=createHmac('sha1',key).update(counter).digest();
  return String((h.readUInt32BE(h[19]&15)&0x7fffffff)%1000000).padStart(6,'0');
 }
-const {user}=await check(admin.auth.admin.createUser({email,password,email_confirm:true}));
+const {user}=await check(admin.auth.admin.createUser({email,password,email_confirm:true,app_metadata:{pb_staff_setup:true}}));
 let profile,browser;
 try{
  profile=await check(admin.from('profiles').insert({auth_user_id:user.id,full_name:'Temporary reviewer',display_name:'Temporary reviewer',email,public_slug:'qa-'+run}).select('id').single());
- await check(admin.from('staff_accounts').insert({profile_id:profile.id,staff_role:'support',active:true,mfa_enabled:true}));
+ await check(admin.from('staff_accounts').insert({profile_id:profile.id,staff_role:'support',active:true,mfa_enabled:false}));
+ const origin='http://127.0.0.1:3101';
+ const first=await fetch(origin+'/api/v1/staff/auth/login',{method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify({email,password,portal:'support'})});
+ const setup=await first.json();
+ assert.equal(setup.error,'SETUP_SCAN');
+ assert.ok(setup.qr.startsWith('data:image/svg+xml'));
+ assert.equal(first.headers.has('set-cookie'),false);
+ console.log('First-use QR issued without staff session');
  await check(client.auth.signInWithPassword({email,password}));
+ await check(client.auth.mfa.unenroll({factorId:setup.setupId}));
  const factor=await check(client.auth.mfa.enroll({factorType:'totp'}));
  await check(client.auth.mfa.challengeAndVerify({factorId:factor.id,code:code(factor.totp.secret)}));
  await client.auth.signOut();

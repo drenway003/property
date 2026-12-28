@@ -1,3 +1,5 @@
+import {website} from '@/lib/web-public';
+export const metadata={alternates:{canonical:website+'/'},openGraph:{title:'Property Book Sri Lanka',url:website+'/',type:'website'}};
 import { FeedClient } from '@/components/FeedClient';
 import { fetchListings, fetchPublicConfig } from '@/lib/repository';
 import type { ListingType, PropertyCategory } from '@property-book/contracts';

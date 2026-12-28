@@ -5,12 +5,14 @@ export function PhotoManager({id,initial=0}:{id:string;initial?:number}){
   const [message,set]=useState('');
   const [count,setCount]=useState(initial);
   const [version,bump]=useState(0);
-  async function move(from:number,to:number){
+  async function move(from:number,to:number,remove=false){
+    if(remove&&!window.confirm("Remove this photo from the draft?"))return;
     wait(true);
     try{
-      const r=await fetch('/api/v1/media/photos/'+id+'/order',{method:'PATCH',headers:{'X-Requested-With':'PropertyBook','Content-Type':'application/json'},body:JSON.stringify({from,to,total:count})});
+      const r=await fetch('/api/v1/media/photos/'+id+'/order',{method:'PATCH',headers:{'X-Requested-With':'PropertyBook','Content-Type':'application/json'},body:JSON.stringify({from,to,total:count,remove})});
       if(!r.ok)throw Error((await r.json()).message);
-      bump(v=>v+1);set('Photo order saved.');
+      if(remove)setCount(count-1);
+      bump(v=>v+1);set(remove?'Photo removed from this draft.':'Photo order saved.');
     }catch(e){set((e as Error).message||'Could not move photo.')}finally{wait(false)}
   }
   const [busy,wait]=useState(false);
@@ -37,6 +39,7 @@ export function PhotoManager({id,initial=0}:{id:string;initial?:number}){
     {count>0&&<div className="pb-choice-grid">{Array.from({length:count},(_,i)=><figure key={i}><img loading="lazy" className="pb-detail-image" alt={'Uploaded photo '+(i+1)} src={'/api/v1/media/photos/'+id+'/'+i+'?order='+version}/><figcaption>{i===0?'Cover photo':'Photo '+(i+1)}</figcaption><div className="row gap-1 wrap">
  {i>0&&<button type="button" className="btn btn-sm" disabled={busy} onClick={()=>move(i,0)}><LocalLabel text={"Make cover"}/></button>}
  {i<count-1&&<button type="button" className="btn btn-sm" disabled={busy} onClick={()=>move(i,i+1)}><LocalLabel text={"Move later"}/></button>}
+ <button className="btn btn-sm" type="button" disabled={busy} onClick={()=>move(i,i,true)}><LocalLabel text="Remove"/></button>
  </div></figure>)}</div>}
     <span role="status">{message}</span>
   </div>

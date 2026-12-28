@@ -1,3 +1,12 @@
+import {createHmac} from 'node:crypto';
+import {chromium} from '@playwright/test';
+function code(secret){
+ const bits=Array.from(secret.replace(/=+$/,''),x=>'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(x).toString(2).padStart(5,'0')).join('');
+ const key=Buffer.from(bits.match(/.{8}/g).map(x=>parseInt(x,2)));
+ const counter=Buffer.alloc(8);counter.writeBigUInt64BE(BigInt(Math.floor(Date.now()/30000)));
+ const h=createHmac('sha1',key).update(counter).digest();
+ return String((h.readUInt32BE(h[19]&15)&0x7fffffff)%1000000).padStart(6,'0');
+}
 // Only for an explicitly approved disposable test run on this project.
 import assert from 'node:assert/strict';
 import {randomUUID,randomInt} from 'node:crypto';
@@ -9,9 +18,59 @@ assert.equal(env.PB_TEST_RECORDS,'approved');
 assert.equal(new URL(env.SUPABASE_URL).hostname,'splilaiowqucsdmdvdld.supabase.co');
 assert.equal(env.CLOUDFLARE_R2_ACCOUNT_ID,'3f3cbb6e6d634add51e2115550a1a157');
 const db=createClient(env.SUPABASE_URL,env.SUPABASE_SECRET_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
-const origin='http://127.0.0.1:'+(process.env.PB_CANDIDATE==='1'?'3131':'3101');
+const hosted=env.PB_HOSTED_TEST==='approved';
+const origin=hosted?'https://book.staginternational.co':'http://127.0.0.1:'+(process.env.PB_CANDIDATE==='1'?'3131':'3101');
+const client=()=>createClient(env.SUPABASE_URL,env.SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
+async function staffSession(portal){
+ const sb=client();
+ const result=await check(sb.auth.signInWithPassword({email:staffMail(portal),password}),'staff password');
+ const key={super_admin:'sa',central_admin:'ca',area_admin:'aa',support:'sup',finance:'fin'}[portal];
+ const session=token=>({cookie:'pb_'+key+'_access='+token,portal});
+ await api('admin/queues',session(result.session.access_token),undefined,401);
+ const factor=await check(sb.auth.mfa.enroll({factorType:'totp'}),'factor');
+ const verified=await check(sb.auth.mfa.challengeAndVerify({factorId:factor.id,code:code(factor.totp.secret)}),'staff totp');
+ return session(verified.access_token);
+}
+async function hostedCustomer(language,number){
+ const sb=client(),email=staffMail('test'+language);
+ const {user}=await check(db.auth.admin.createUser({email,password,email_confirm:true}),'customer auth');
+ accounts.push(user.id);
+ await check(db.from('profiles').insert({auth_user_id:user.id,full_name:name,display_name:name,public_slug:'test-'+randomUUID(),preferred_language:language,phone_e164:'+94'+number.slice(1),phone_verified_at:new Date().toISOString(),contact_visibility:{call:false,whatsapp:false}}),'profile');
+ const result=await check(sb.auth.signInWithPassword({email,password}),'customer session');
+ const cookie='pb_access_token='+result.session.access_token;
+ const {data}=await api('auth/me',{cookie});
+ assert.ok(data.user?.id);
+ return {cookie,data};
+}
+async function matrix(customer){
+ const browser=await chromium.launch({channel:'msedge'});
+ try{
+ const page=await browser.newPage({baseURL:origin,viewport:{width:390,height:840}});
+ await page.context().addCookies([{name:'pb_access_token',value:customer.cookie.split('=')[1],url:origin,httpOnly:true,secure:true}]);
+ const btn=(p,name)=>p.getByRole('button',{name,exact:true});
+ let stage='';
+ await page.goto('/post');
+ await page.getByLabel('Listing title').waitFor();
+ const catalog={Rent:['house','apartment','room','annex','land','commercial'],Sale:['house','apartment','land','commercial'],Lease:['house','apartment','room','annex','land','commercial'],'Room sharing':['bed_space','private_room','boarding_house']};
+   for(const [type,options] of Object.entries(catalog)){
+     await btn(page,type).click();
+     const selector=page.getByLabel('Property category');
+     assert.deepEqual(await selector.locator('option').evaluateAll(opts=>opts.map(o=>o.value)),options);
+     for(const option of options){
+       await selector.selectOption(option);
+       stage=type+' '+option;
+       await page.getByRole('heading',{name:new RegExp('^'+option.replaceAll('_',' ')+' details$','i')}).waitFor();
+       const fields=await page.locator('input[type=number]').evaluateAll(ns=>ns.map(n=>n.name));
+       assert.equal(fields.includes('land_perches'),['land','house'].includes(option));
+       assert.equal(fields.includes('beds_available'),type==='Room sharing');
+       assert.equal(fields.includes('bedrooms'),['house','apartment','annex'].includes(option));
+       assert.equal(fields.includes('floor_area_sqft'),type!=='Room sharing'&&option!=='land');
+     }
+   }
+   console.log('19 category combinations passed'); }finally{await browser.close()}
+}
 const run=randomUUID().slice(0,10);
-const name='Test '+run;
+const name='Demo only - unavailable '+run;
 const password=randomUUID()+'!a8A';
 const staffMail=role=>'pb-'+role.replaceAll('_','')+'-'+run+'@example.com';
 const phone='077'+String(randomInt(1000000,9999999));
@@ -49,7 +108,7 @@ try{
      const member=await check(db.from('profiles').select('auth_user_id').eq('email',staffMail(portal)).single(),'created profile');
      accounts.push(member.auth_user_id);
    }
-   const session=await api('staff/auth/login',null,{portal,email:staffMail(portal),password});
+   const session=hosted?await staffSession(portal):await api('staff/auth/login',null,{portal,email:staffMail(portal),password});
    sessions[portal]=session;
    assert.equal((await api('staff/auth/me?portal='+portal,session)).data.staff.staff_role,portal);
    await api('admin/queues',session);
@@ -68,11 +127,13 @@ try{
  await api('admin/controls',sessions.central_admin,{op:'require_nic',target:'identity',flag:true,version_seen:controls.config_version,note:'Test denial'},403,'PATCH');
  const before=await check(db.from('profiles').select('id').eq('phone_e164','+94'+phone.slice(1)),'check unused number');
  assert.equal(before.length,0);
+ if(hosted){customer=await hostedCustomer("en",phone);await matrix(customer)}else{
  const code=(await api('auth/otp/request',null,{phone,purpose:'signup'})).data.sandbox_otp;
  assert.ok(code);
  customer=await api('auth/otp/verify',null,{phone,code,purpose:'signup',full_name:name,consent_terms:true,language:'en'},201);
+ }
  const own=await check(db.from('profiles').select('id,auth_user_id').eq('id',customer.data.user.id).eq('full_name',name).single(),'created customer');
- accounts.push(own.auth_user_id);
+ if(!hosted)accounts.push(own.auth_user_id);
  await api('admin/queues',customer,undefined,401);
  await api('account/preferences',customer,{preferred_language:'si'},200,'PATCH');
  await api('account/library',customer);
@@ -82,8 +143,8 @@ try{
  assert.ok(business);
  await api('admin/actions',boss,{queue:'business',id:business.id,decision:'approve',reason:'Temporary test'});
  const phone2='077'+String(randomInt(1000000,9999999));
- const secondCode=(await api('auth/otp/request',null,{phone:phone2,purpose:'signup'})).data.sandbox_otp;
- const watcher=await api('auth/otp/verify',null,{phone:phone2,code:secondCode,purpose:'signup',full_name:name,consent_terms:true,language:'si'},201);
+ const secondCode=hosted?null:(await api('auth/otp/request',null,{phone:phone2,purpose:'signup'})).data.sandbox_otp;
+ const watcher=hosted?await hostedCustomer('si',phone2):await api('auth/otp/verify',null,{phone:phone2,code:secondCode,purpose:'signup',full_name:name,consent_terms:true,language:'si'},201);
  await api('account/preferences',watcher,{notification_prefs:{alerts:true}},200,'PATCH');
  const search=await api('searches',watcher,{action:'save',q:name,district:'kandy',purpose:'buy'},201);
  assert.ok((await api('searches',watcher)).data.items.some(r=>r.id===search.data.id));
