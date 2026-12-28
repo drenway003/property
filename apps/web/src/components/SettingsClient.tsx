@@ -209,7 +209,7 @@ export function SettingsClient() {
       <main className="pb-narrow page-pad pb-mobile-pad col gap-4">
         {/* Account card */}
         {authLoading ? (
-          <div className="card pad" role="status">Checking your session...</div>
+          <div className="card pad" role="status"><LocalLabel text={"Checking your session..."}/></div>
         ) : user ? (
           <div className="card pad col gap-3">
             <div className="row gap-3">
@@ -379,11 +379,11 @@ export function SettingsClient() {
 
         <div className="overline">Safety and privacy</div>
         <div className="menu">
-          <Link href="/safety" className="menu-row go"><span className="grow">Safety guidelines</span></Link>
+          <Link href="/safety" className="menu-row go"><span className="grow"><LocalLabel text={"Safety guidelines"}/></span></Link>
           <Link href="/privacy" className="menu-row go">
             <div className="grow">
-              <span>Privacy notice and data retention</span>
-              <span className="sub">What we keep, for how long, and your rights</span>
+              <span><LocalLabel text={"Privacy notice and data retention"}/></span>
+              <span className="sub"><LocalLabel text={"What we keep, for how long, and your rights"}/></span>
             </div>
           </Link>
         </div>
@@ -399,7 +399,7 @@ export function SettingsClient() {
           </div>
         )}
 
-        <p className="xs muted" style={{ textAlign: 'center' }}>Property Book is free to browse, call and message.</p>
+        <p className="xs muted" style={{ textAlign: 'center' }}><LocalLabel text={"Property Book is free to browse, call and message."}/></p>
       </main>
 
       {editing && user && (

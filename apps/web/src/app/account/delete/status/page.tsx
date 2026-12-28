@@ -43,7 +43,7 @@ export default function DeletionStatusPage() {
         <Link href="/account/delete" className="icon-btn" aria-label="Back" style={{ marginLeft: -8 }}>
           <IconBack size={22} />
         </Link>
-        <span className="grow bold">Deletion status</span>
+        <span className="grow bold"><LocalLabel text={"Deletion status"}/></span>
       </header>
 
       <main className="pb-narrow page-pad col gap-4">

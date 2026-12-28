@@ -42,14 +42,24 @@ export async function POST(req: NextRequest) {
   if(queue==='tickets'){
     if(!['super_admin','central_admin','support'].includes(user.staff_role||''))return NextResponse.json({error:'FORBIDDEN'},{status:403});
     if(!['in_progress','resolved'].includes(decision)||!reason)return NextResponse.json({message:'Include a reason.'},{status:422});
-    const event={actor_staff_id:user.staff_id,actor_profile_id:user.id,action:'ticket.'+decision,object_type:'support_ticket',object_id:id,reason};
+    const current=sb?(await sb.from('support_tickets').select('category,status,assigned_staff_id').eq('id',id).maybeSingle()).data:sandbox.tickets.get(id);
+    if(!current||!['open','in_progress','waiting_user'].includes(current.status))return NextResponse.json({message:'Reload the support queue.'},{status:409});
+    const recovery=current.category==='recovery';
+    const closing=recovery&&decision==='resolved';
+    if(recovery&&current.status==='in_progress'&&current.assigned_staff_id!==user.staff_id&&user.staff_role==='support')
+      return NextResponse.json({message:'Assigned to another reviewer.'},{status:409});
+    if(closing&&(current.status!=='in_progress'||body.checked!==true||!['in_person','external_video','unconfirmed'].includes(body.external_method||'')))
+      return NextResponse.json({message:'Start the review and record the identity check outcome.'},{status:422});
+    const event={actor_staff_id:user.staff_id,actor_profile_id:user.id,action:'ticket.'+decision,object_type:'support_ticket',object_id:id,reason:recovery?(closing?'Recovery review: '+body.external_method:'Recovery review started'):reason};
     if(!sb){
       const ticket=sandbox.tickets.get(id);
       if(!ticket)return NextResponse.json({error:'NOT_FOUND'},{status:404});
       ticket.status=decision;
+      ticket.assigned_staff_id=user.staff_id||user.id;
+      if(closing)ticket.body='Recovery review closed';
       sandbox.audit.unshift({...event,id:crypto.randomUUID(),created_at:new Date().toISOString()});
     }else{
-      const {error}=await sb.from('support_tickets').update({status:decision,assigned_staff_id:user.staff_id,updated_at:new Date().toISOString()}).eq('id',id).select('id').single();
+      const {error}=await sb.from('support_tickets').update({status:decision,assigned_staff_id:user.staff_id,updated_at:new Date().toISOString(),...(closing?{body:'Recovery review closed'}:{})}).eq('id',id).eq('status',current.status).select('id').single();
       if(error)return NextResponse.json({error:'UPDATE_FAILED'},{status:409});
       if((await sb.from('audit_logs').insert(event)).error)return NextResponse.json({error:'AUDIT_FAILED'},{status:503});
     }

@@ -94,7 +94,7 @@ export function ProfileClient() {
         <div className="menu">
           <Link className="menu-row go" href="/notifications"><LocalLabel text={"Notifications and support"}/></Link>
           <Link href="/safety" className="menu-row go">
-            <span>Safety guidelines</span>
+            <span><LocalLabel text={"Safety guidelines"}/></span>
           </Link>
           <Link href="/privacy" className="menu-row go">
             <span>Privacy notice &amp; data retention</span>

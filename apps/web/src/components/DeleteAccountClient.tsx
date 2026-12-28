@@ -100,7 +100,7 @@ export function DeleteAccountClient() {
             <div className="notice notice-danger">
               <IconWarning size={18} />
               <span>
-                <strong>Permanent account deletion (not deactivation).</strong> Public listings and business profiles are unpublished immediately, active sessions are revoked, and saves/alerts/verification are permanently purged.
+                <strong><LocalLabel text={"Permanent account deletion (not deactivation)."}/></strong> <LocalLabel text={"Public listings and business profiles are unpublished immediately, active sessions are revoked, and saves/alerts/verification are permanently purged."}/>
               </span>
             </div>
 
@@ -117,7 +117,7 @@ export function DeleteAccountClient() {
             ) : (
               <>
                 <label className="col gap-1">
-                  <span className="field-label">Registered mobile number</span>
+                  <span className="field-label"><LocalLabel text={"Registered mobile number"}/></span>
                   <div className="row gap-2">
                     <input className="input grow" type="tel" placeholder="077 123 4567" value={phone} onChange={(e) => setPhone(e.target.value)} required />
                     <button
@@ -144,7 +144,7 @@ export function DeleteAccountClient() {
                         }
                       }}
                     >
-                      {otpBusy ? 'Sending...' : 'Send OTP'}
+                      <LocalLabel text={otpBusy ? 'Sending...' : 'Send OTP'}/>
                     </button>
                   </div>
                 </label>
@@ -165,7 +165,7 @@ export function DeleteAccountClient() {
             )}
 
             <label className="col gap-1">
-              <span className="field-label">Reason (optional)</span>
+              <span className="field-label"><LocalLabel text={"Reason (optional)"}/></span>
               <textarea className="textarea" style={{ minHeight: 72 }} placeholder="Skip if you prefer" value={reason} onChange={(e) => setReason(e.target.value)} />
             </label>
 
@@ -177,11 +177,11 @@ export function DeleteAccountClient() {
             {error && <div className="notice notice-danger">{error}</div>}
 
             <button type="submit" disabled={submitting} className="btn btn-danger-solid btn-block">
-              {submitting ? 'Submitting...' : 'Permanently delete my account'}
+              <LocalLabel text={submitting ? 'Submitting...' : 'Permanently delete my account'}/>
             </button>
 
             <Link href="/account/delete/status" className="xs bold" style={{ textAlign: 'center', color: 'var(--c-primary)' }}>
-              Already submitted? Check deletion status
+              <LocalLabel text={"Already submitted? Check deletion status"}/>
             </Link>
           </form>
         )}

@@ -417,7 +417,7 @@ export function FeedClient({
               Account deletion request
             </Link>
             <Link href="/privacy" className="sm muted">
-              Privacy &amp; data retention
+              <LocalLabel text={"Privacy & data retention"}/>
             </Link>
           </div>
         </aside>

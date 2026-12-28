@@ -550,6 +550,16 @@ export function AdminConsoleClient({
           {review&&<dialog className="pb-review card pad" ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={()=>setReview(null)}>
             <form className="col gap-3" onSubmit={confirmDecision}>
               <h2 className="lg bold">{review.decision.replaceAll('_',' ')} · {review.id.slice(0,8)}</h2>
+              {review.queue==='tickets'&&review.decision==='resolved'&&queues.tickets?.some(t=>t.id===review.id&&t.category==='recovery')&&<label>
+                <LocalLabel text="Identity check outcome"/>
+                <select className="field" required name="method" defaultValue="">
+                  <option value=""><LocalLabel text="Choose method"/></option>
+                  <option value="unconfirmed"><LocalLabel text="Identity not confirmed"/></option>
+                  <option value="in_person"><LocalLabel text="In person"/></option>
+                  <option value="external_video"><LocalLabel text="External video"/></option>
+                </select>
+                <LocalLabel text="Closing clears callback details. It does not change the login number."/>
+              </label>}
               {review.queue==='user_verif'&&review.decision==='verify'&&<label>External verification method<select className="field" required name="method" defaultValue="">
                 <option value="">Choose method</option><option value="phone_call">Phone call</option><option value="whatsapp_call">WhatsApp call</option><option value="external_video">External video</option><option value="in_person">In person</option>
               </select></label>}
@@ -928,7 +938,7 @@ export function AdminConsoleClient({
                   {!loading && tab==='tickets'&&queues.tickets?.map(t=><tr key={t.id}>
                     <td>{t.category}</td><td>{t.subject}<p>{t.body}</p></td><td>{t.status}</td><td>
                     <button className="btn btn-sm" onClick={()=>act('tickets',t.id,'in_progress')}><LocalLabel text="Start review"/></button>
-                    <button className="btn btn-primary btn-sm" onClick={()=>act('tickets',t.id,'resolved')}><LocalLabel text="Resolve"/></button></td>
+                    <button className="btn btn-primary btn-sm" disabled={t.category==='recovery'&&t.status!=='in_progress'} onClick={()=>act('tickets',t.id,'resolved')}><LocalLabel text="Resolve"/></button></td>
                   </tr>)}
                   {!loading && tab === 'deletions' && queues.deletions.map((r) => (
                     <tr key={r.id}>

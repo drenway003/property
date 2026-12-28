@@ -98,7 +98,7 @@ export function SmartSearchClient({ listings }: { listings: PublicListing[] }) {
         <div className="card pad col gap-3">
           <div className="row between">
             <h1 className="md bold">{t.weUnderstood}</h1>
-            <span className="xs muted">Tap a filter to remove it</span>
+            <span className="xs muted"><LocalLabel text={"Tap a filter to remove it"}/></span>
           </div>
           <div className="row gap-2 wrap">
             {activeChips.map((chip) => (
@@ -140,7 +140,7 @@ export function SmartSearchClient({ listings }: { listings: PublicListing[] }) {
         </div>
 
         <div className="col gap-2">
-          <span className="field-label">Try asking</span>
+          <span className="field-label"><LocalLabel text={"Try asking"}/></span>
           {EXAMPLES.map((ex) => (
             <button
               key={ex}

@@ -186,7 +186,7 @@ export function ListingDetailClient({ listing }: { listing: PublicListing }) {
               <div className="col gap-1"><span className="xs muted">Advance</span><span className="bold">{listing.deposit_text}</span></div>
             )}
             {listing.attributes?.water && (
-              <div className="col gap-1"><span className="xs muted">Water</span><span className="bold">{listing.attributes.water}</span></div>
+              <div className="col gap-1"><span className="xs muted"><LocalLabel text={"Water"}/></span><span className="bold">{listing.attributes.water}</span></div>
             )}
             {listing.attributes?.main_road_distance && (
               <div className="col gap-1"><span className="xs muted">Main road</span><span className="bold">{listing.attributes.main_road_distance}</span></div>

@@ -339,7 +339,7 @@ export function MyListingsClient() {
         </div>
 
         {authLoading ? (
-          <div className="card pad sm muted">Checking your session...</div>
+          <div className="card pad sm muted"><LocalLabel text={"Checking your session..."}/></div>
         ) : !user ? (
           <div className="card pad col gap-3">
             <span className="md bold">Log in to manage your posts</span>

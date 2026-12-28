@@ -1,5 +1,6 @@
 'use client';
 
+import {LocalLabel} from '@/components/LocalLabel';
 import { sampleFor, SamplePhoto } from './SamplePhoto';
 import React, { useState } from 'react';
 import Link from 'next/link';
@@ -64,7 +65,7 @@ export function PropertyCard({ listing }: { listing: PublicListing }) {
       <article className="card pb-card-margin">
         <div className="col gap-3" style={{ padding: '12px 16px' }}>
           <div className="row gap-3">
-            <Link href={`/advertisers/${listing.advertiser_slug}`} className="avatar" aria-label={listing.advertiser_name}>
+            <Link href={`/advertisers/${listing.advertiser_slug}`} className="avatar" aria-label={getInitials(listing.advertiser_name)+' '+listing.advertiser_name}>
               {getInitials(listing.advertiser_name)}
             </Link>
             <div className="grow col">
@@ -91,7 +92,7 @@ export function PropertyCard({ listing }: { listing: PublicListing }) {
           </div>
 
           <div className="row gap-2 wrap">
-            <span className="tag tag-type">{typeTag(listing.listing_type)}</span>
+            <span className="tag tag-type"><LocalLabel text={typeTag(listing.listing_type)}/></span>
             {isSharing && listing.beds_available !== null && listing.beds_total !== null && (
               <span className="tag tag-active">
                 {listing.beds_available===0?'Fully occupied':listing.beds_available+' of '+listing.beds_total+' beds available'}
@@ -146,7 +147,7 @@ export function PropertyCard({ listing }: { listing: PublicListing }) {
               <div className="row gap-2 wrap">
                 {listing.attributes.included.map((inc) => (
                   <span key={inc} className="tag tag-promoted">
-                    {inc}
+                    <LocalLabel text={inc}/>
                   </span>
                 ))}
               </div>
