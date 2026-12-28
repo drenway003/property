@@ -1,5 +1,6 @@
 'use client';
 
+import { sampleFor, SamplePhoto } from './SamplePhoto';
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { formatLkrPrice, relativeTimeLabel, type PublicListing } from '@property-book/contracts';
@@ -53,6 +54,7 @@ export function PropertyCard({ listing }: { listing: PublicListing }) {
   const isSaved = savedIds.includes(listing.id);
   const isLiked = likedIds.includes(listing.id);
   const isSharing = listing.listing_type === 'sharing';
+  const sample = listing.attributes?.processed_photos ? null : sampleFor(listing.id);
   const photoCount = listing.attributes?.photo_count ?? 4;
   const extraPhotos = Math.max(0, photoCount - 3);
   const districtShort = listing.public_location_label.split(',').pop()?.trim() || listing.district_id;
@@ -185,7 +187,7 @@ export function PropertyCard({ listing }: { listing: PublicListing }) {
           )}
         </div>
 
-        <Link href={`/listings/${listing.slug}`} className="collage pb-collage-h" style={{ display: 'grid' }}>
+        {sample ? <Link href={`/listings/${listing.slug}`}><SamplePhoto src={sample}/></Link> : <Link href={`/listings/${listing.slug}`} className="collage pb-collage-h" style={{ display: 'grid' }}>
           <div className="photo" style={{ width: '100%', height: '100%' }}>
             {(listing.attributes?.processed_photos||listing.public_code.startsWith('TEST-'))?<img className="pb-preview" alt={listing.title} src={'/api/v1/media/photos/'+listing.id+'/0'}/>:(isSharing ? 'Bed and room' : 'Photo')}
           </div>
@@ -195,7 +197,7 @@ export function PropertyCard({ listing }: { listing: PublicListing }) {
           <div className="photo c" style={{ width: '100%', height: '100%' }}>
             {(listing.attributes?.processed_photos||listing.public_code.startsWith('TEST-'))?<img className="pb-preview" alt={listing.title} src={'/api/v1/media/photos/'+listing.id+'/2'}/>:(isSharing ? 'Kitchen' : extraPhotos > 0 ? `+ ${extraPhotos} photos` : 'Photo')}
           </div>
-        </Link>
+        </Link>}
 
         <div className="react-row">
           <button

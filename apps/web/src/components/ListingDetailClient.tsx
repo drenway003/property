@@ -1,4 +1,5 @@
 'use client';
+import { sampleFor, SamplePhoto } from './SamplePhoto';
 import {LocalLabel} from '@/components/LocalLabel';
 
 import {AreaMap} from './AreaPin';
@@ -47,6 +48,7 @@ export function ListingDetailClient({ listing }: { listing: PublicListing }) {
   const isFollowed = followedSlugs.includes(listing.advertiser_slug);
   const isOwner = Boolean(user && user.public_slug === listing.advertiser_slug);
   const [photoIndex,setPhotoIndex]=useState(0);
+  const sample = listing.attributes?.processed_photos ? null : sampleFor(listing.id);
   const photoCount = listing.attributes?.photo_count ?? 4;
   const priceSuffix =
     listing.price_period === 'lease_total'?'total lease':listing.price_period === 'month'
@@ -103,7 +105,7 @@ export function ListingDetailClient({ listing }: { listing: PublicListing }) {
       </header>
 
       <main className="pb-detail-shell col" style={{ flex: 1 }}>
-        {(listing.attributes?.processed_photos||listing.public_code.startsWith('TEST-'))?<div className="col gap-2">
+        {sample ? <SamplePhoto src={sample}/> : (listing.attributes?.processed_photos||listing.public_code.startsWith('TEST-'))?<div className="col gap-2">
           <img className="pb-detail-image" alt={listing.title} src={'/api/v1/media/photos/'+listing.id+'/'+photoIndex}/>
           <div className="chip-scroll">{Array.from({length:photoCount},(_,i)=><button className={'chip '+(i===photoIndex?'on':'')} key={i} onClick={()=>setPhotoIndex(i)}><LocalLabel text={"Photo"}/> {i+1}</button>)}</div>
         </div>:<>        <div className="photo" style={{ width: '100%', height: 260 }}>

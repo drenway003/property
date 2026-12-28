@@ -9,7 +9,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useAppState } from './AppState';
 import { IconBack, IconCheck } from './Icons';
 
-export function AuthClient() {
+export function AuthClient({demo=false}:{demo?:boolean}) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextRaw = searchParams.get('next');
@@ -68,12 +68,12 @@ export function AuthClient() {
 
     setBusy(true);
     try {
-      const res = await fetch('/api/v1/auth/otp/request', {
+      const res = await fetch(demo?'/api/v1/auth/demo':'/api/v1/auth/otp/request', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'PropertyBook' },
         credentials: 'same-origin',
         body: JSON.stringify({turnstile_token:challenge,
-          phone: identifier,
+          ...(demo?{action:'request'}:{}),phone: demo?'0000000000':identifier,
           purpose: mode === 'signup' ? 'signup' : 'login',
         }),
       });
@@ -105,13 +105,13 @@ export function AuthClient() {
 
     setBusy(true);
     try {
-      const res = await fetch('/api/v1/auth/otp/verify', {
+      const res = await fetch(demo?'/api/v1/auth/demo':'/api/v1/auth/otp/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'PropertyBook' },
         credentials: 'same-origin',
         body: JSON.stringify({turnstile_token:challenge,
-          phone: identifier,
-          code: otpInput.trim(),
+          phone: demo?'0000000000':identifier,
+          ...(demo?{action:'verify'}:{}),code: otpInput.trim(),
           purpose: mode === 'signup' ? 'signup' : 'login',
           ...(mode === 'signup'
             ? {
@@ -131,7 +131,7 @@ export function AuthClient() {
       }
       if (data.user) {
         setSession(data.user, data.access_token || null);
-        showToast(mode === 'signup' ? 'Account created & phone verified' : 'Signed in with OTP');
+        showToast(demo?'Demo signed in for 30 minutes':mode === 'signup' ? 'Account created & phone verified' : 'Signed in with OTP');
         router.push(nextPath);
       } else {
         setInfo(data.message || 'Verified. You can continue.');
@@ -171,7 +171,7 @@ export function AuthClient() {
         </div>
 
         <div className="notice notice-info">
-          <span>Use test details in the sandbox. One account for buyers, tenants, owners, and businesses.</span>
+          {demo?<span>Sandbox only. Use the preset test number. No SMS is sent. Your 30-minute preview cannot publish or change real accounts.</span>:<span>One account for buyers, tenants, owners, and businesses.</span>}
         </div>
 
 
@@ -253,7 +253,7 @@ export function AuthClient() {
                 className="input"
                 type="tel"
                 placeholder="077 123 4567"
-                value={identifier}
+                readOnly={demo} value={demo?'0000000000':identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 required
               />

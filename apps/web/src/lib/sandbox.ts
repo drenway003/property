@@ -9,6 +9,8 @@ export function localSandbox(req: NextRequest) {
     !getSupabaseUrl() && !getSupabaseSecretKey();
 }
 type State = {
+  demoCodes:Map<string,{code:string;purpose:string;expires:number;tries:number}>;
+  demoSessions:Map<string,{user:AuthUser;expires:number}>;
   blocked:Set<string>;
   searches:Map<string,{id:string;profile_id:string;name:string;filters:Record<string,string>;alerts_enabled:boolean}>;
   alerts:Map<string,{id:string;profile_id:string;title:string;body:string;link_path:string}>;
@@ -27,7 +29,7 @@ type State = {
 };
 const host = globalThis as typeof globalThis & {pbTestData?: State};
 export const sandbox: State = host.pbTestData ??= {
-  blocked:new Set(),searches:new Map(),alerts:new Map(),tickets:new Map(),library:new Map(),receipts:new Map(),staff:new Map(),audit:[],images:new Map(),claims:new Map(), key:crypto.randomUUID(), requests:new Map(),
+  demoCodes:new Map(),demoSessions:new Map(),blocked:new Set(),searches:new Map(),alerts:new Map(),tickets:new Map(),library:new Map(),receipts:new Map(),staff:new Map(),audit:[],images:new Map(),claims:new Map(), key:crypto.randomUUID(), requests:new Map(),
   users: new Map<string, AuthUser>(), sessions: new Map<string, {user: AuthUser; expires: number; id:string}>(),
   views:new Map(),
   replacements:new Map(),
