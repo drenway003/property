@@ -74,7 +74,8 @@ const name='Demo only - unavailable '+run;
 const password=randomUUID()+'!a8A';
 const staffMail=role=>'pb-'+role.replaceAll('_','')+'-'+run+'@example.com';
 const phone='077'+String(randomInt(1000000,9999999));
-const accounts=[],media=[];
+const accounts=[],tickets=[];
+let reportId;
 let customer,listing;
 const check=async(q,where)=>{
  const r=await q;
@@ -108,7 +109,7 @@ try{
      const member=await check(db.from('profiles').select('auth_user_id').eq('email',staffMail(portal)).single(),'created profile');
      accounts.push(member.auth_user_id);
    }
-   const session=hosted?await staffSession(portal):await api('staff/auth/login',null,{portal,email:staffMail(portal),password});
+   const session=(hosted||portal!=='super_admin')?await staffSession(portal):await api('staff/auth/login',null,{portal,email:staffMail(portal),password});
    sessions[portal]=session;
    assert.equal((await api('staff/auth/me?portal='+portal,session)).data.staff.staff_role,portal);
    await api('admin/queues',session);
@@ -148,6 +149,20 @@ try{
  await api('account/preferences',watcher,{notification_prefs:{alerts:true}},200,'PATCH');
  const search=await api('searches',watcher,{action:'save',q:name,district:'kandy',purpose:'buy'},201);
  assert.ok((await api('searches',watcher)).data.items.some(r=>r.id===search.data.id));
+ await api('account/preferences',customer,{contact_visibility:{call:false,whatsapp:false}},422,'PATCH');
+ await api('account/preferences',customer,{display_name:name+' edited',contact_visibility:{call:true,whatsapp:false}},200,'PATCH');
+ const refreshed=(await api('auth/me',customer)).data.user;
+ assert.equal(refreshed.display_name,name+' edited');
+ assert.equal(refreshed.preferred_language,'si');
+ assert.equal(refreshed.contact_visibility.whatsapp,false);
+ for(const category of ['support','appeal']){
+   const {id}=(await api('tickets',customer,{category,subject:name,body:'Disposable QA ticket for '+category},201)).data;
+   tickets.push(id);
+   assert.ok(!(await api('tickets',watcher)).data.items.some(x=>x.id===id));
+   await api('admin/actions',sessions.support,{queue:'tickets',id,decision:'resolved',reason:'QA resolution'});
+   assert.equal((await api('tickets',customer)).data.items.find(x=>x.id===id).status,'resolved');
+ }
+ console.log('Profile, language persistence, tickets, appeals and isolation PASS');
  const post={listing_type:'buy',category_id:'land',title:name,district_id:'kandy',public_location_label:'Test',land_perches:10,price_rupees:950000,description:'Synthetic test listing for workflow verification',allow_call:false,allow_whatsapp:false};
  listing=(await api('listings',customer,post,201)).data.item;
  const path='my-listings/'+listing.id;
@@ -166,6 +181,14 @@ try{
    const img=await sharp(pixels,{raw:{width:64,height:64,channels:1}}).png().toBuffer();
    await api('media/photos/'+listing.id,customer,img);
  }
+ const order='media/photos/'+listing.id+'/order';
+ await api(order,watcher,{remove:true,from:1,total:3},403,'PATCH');
+ await api(order,customer,{from:2,to:0,total:3},200,'PATCH');
+ const removed=await api(order,customer,{remove:true,from:1,total:3},200,'PATCH');
+ assert.equal(removed.data.count,2);
+ await api(order,customer,{remove:true,from:1,total:3},409,'PATCH');
+ await api('media/photos/'+listing.id,customer,await sharp('apps/web/src/components/samples/1.webp').png().toBuffer());
+ console.log('R2 reorder, owner removal, stale refusal and re-upload PASS');
  await api(path,customer,{action:'submit_for_review'},200,'PATCH');
  const limited=await api('admin/queues?district=kandy',sessions.area_admin);
  assert.ok(!limited.data.listings.some(r=>r.id===listing.id));
@@ -259,9 +282,24 @@ try{
  await api(path,customer,{action:'submit_for_review'},200,'PATCH');
  await api('admin/actions',boss,action);
  console.log('Expiry and renewed approval PASS');
+ const profile=customer.data.user.public_slug;
+ for(const on of [true,false]){
+   await api('account/library',watcher,{kind:'follows',key:profile,on},200,'PATCH');
+   assert.equal((await api('account/library',watcher)).data.follows.includes(profile),on);
+ }
+ reportId=(await api('listings/'+listing.slug+'/report',watcher,{reason:'other',details:name},201)).data.report.id;
+ await api('admin/actions',boss,{queue:'reports',id:reportId,decision:'dismiss',reason:'Synthetic report'});
+ console.log('Follow, unfollow, report and dismissal PASS');
  await api(path,customer,{action:'pause'},200,'PATCH');
  await api('listings/'+listing.slug,null,undefined,404);
  await api('media/photos/'+listing.id+'/1',null,undefined,404);
+ const resumed=await api(path,customer,{action:'resume'},200,'PATCH');
+ assert.equal(resumed.data.item.status,'pending_review');
+ await api(path,customer,{action:'mark_sold_rented'},422,'PATCH');
+ await api('admin/actions',boss,action);
+ await api(path,customer,{action:'mark_sold_rented'},200,'PATCH');
+ await api('listings/'+listing.slug,null,undefined,404);
+ console.log('Resume and mark sold PASS');
  await api(path,customer,undefined,200,'DELETE');
  for(const flag of [false,true])await api('admin/controls',boss,{op:'customer',target:own.id,flag,version_seen:controls.config_version,note:'Temporary test'},200,'PATCH');
  const staff_id=staffIds.area_admin;
@@ -274,6 +312,8 @@ try{
  console.log('CONNECTED PASS');
 }catch(error){console.log('FAILED',error.name,error.message.slice(0,125));process.exitCode=1}
 finally{
+ if(tickets.length)await check(db.from('support_tickets').delete().in('id',tickets).eq('subject',name),'cleanup tickets');
+ if(reportId&&listing)await check(db.from('reports').delete().eq('id',reportId).eq('target_id',listing.id),'cleanup report');
  const generated=await check(db.from('profiles').select('id,auth_user_id').eq('full_name',name),'cleanup ids');
  if(listing){
    const objects=await check(db.from('listing_media').select('object_key,bucket').eq('listing_id',listing.id),'list test images');

@@ -177,3 +177,40 @@ node --env-file="$HOME/Downloads/.env" scripts/check-launch.mjs
 ```
 
 Connected checks used the preceding candidate with approved synthetic test records. The latest browser checks used isolated localhost. The route inventory records anonymous responses and does not certify all role and action combinations.
+
+## Web release review - 28 December 2026
+
+Property Book is a public test service on https://book.staginternational.co. Render watches render-preview. This report distinguishes API fixtures from public login capabilities. No Android or iOS work was included.
+
+| Web release area | State | Evidence and limitations |
+|---|---|---|
+| Authenticated site testing | PASS for disposable fixtures | Hosted tests used two new customer accounts and five staff roles with provider-issued sessions. No public test endpoint can create those sessions. The public fictional-number demo stays read-only. |
+| Posting | PARTIAL | Playwright verified the dynamic category and measurement controls for all 19 combinations on Render. A land sale ran through the full hosted approval lifecycle. The other combinations did not each receive an end-to-end hosted publication. Local regression covered all four purposes, maps, contact controls and live revisions. |
+| Account tools | PASS for tested paths | Hosted profile edits, preferred language, business approval, contact validation, saved items, likes, follows, saved searches, matched alerts, support and appeals, account restriction and reinstatement. Real SMS excluded. |
+| Moderation | PASS for tested paths | Five roles, MFA-only API access, district denial, field visibility, re-review, request changes, report dismissal, audit access, permissions, staff suspension and session revocation. Switches tested locally only. No commercial flag or identity requirement enabled on the live service. |
+| Photos | PASS | 0021 installed in the test project. Draft owner removal, stale rejection, reordering, re-upload, R2 promotion, staged photo privacy and post-approval replacement verified. Detached objects retained for cleanup. Five synthetic objects removed and zero test profiles remaining in the final run. |
+| Staff authentication | PARTIAL | Turnstile managed widget restricted to the custom domain. Server secret and client key installed. Browser verified widget loading. Disposable Supabase MFA tests denied password-only access and confirmed TOTP queue access. First-use QR tested separately. A real operator still needs to confirm the complete hosted challenge and authenticator login. Existing staff without an enrolled factor require administrator-assisted enrollment. |
+| Search visibility | PASS for preview | Demo mode blocks indexing. Sitemap omits demo listings. Canonical and Open Graph metadata checked. Sample UUIDs are filtered from repository results when demo mode and test flags are disabled. Archive sample data and review all seeded accounts before public release. |
+| Maintenance | PARTIAL | Scheduled database maintenance active every five minutes, latest run succeeded. Isolated SQL tested quota limits, eligibility, identity gate, expiry and limits. Permanent erasure remains disabled pending approval of retention rules and worker credentials. |
+| Localization and legal | PARTIAL | Expanded Sinhala and Tamil for terms, staff portals, queues, photo management and preview. English operational messages remain. Draft notices await native and legal review. Supply PB_OPERATOR_NAME, PB_PRIVACY_CONTACT, POLICY_VERSION, PB_LEGAL_REVIEW_VERSION and an approved retention schedule. |
+| Recovery and performance | PARTIAL | Local synthetic PostgreSQL restore matched checksums and replayed erasures. No hosted backup was restored. Need a separate restore target, a protected database export, an R2 backup and a representative staging load test. |
+
+### Reproduction
+
+Run npm run typecheck, npm test, npm run verify:design-lock, npm run build and npm audit --omit=dev. The isolated loopback candidate uses PB_CANDIDATE=1 and port 3130. Never deploy local testing flags. The public preview uses PB_DEMO_LOGIN=true and neither EXPOSE_SANDBOX_OTP nor PB_TEST_ENVIRONMENT.
+
+- node scripts/test-web-pages.mjs
+- node scripts/test-live-demo.mjs
+- node scripts/test-hosted-timing.mjs
+- node scripts/test-posting-limits.mjs
+- node scripts/test-maintenance.mjs db/migrations/0015_operational_limits.sql
+- node scripts/test-backup-restore.mjs
+- node scripts/test-local.mjs --inventory
+- node scripts/test-local.mjs
+- node scripts/browser-workflow.mjs
+- node node_modules/@playwright/test/cli.js test tests/local-ui.spec.mjs --workers=1 --reporter=list
+- node scripts/test-release-load.mjs
+- node --env-file="$HOME/Downloads/.env" scripts/test-mfa.mjs (loopback 3101 with PB_TEST_RECORDS=approved)
+- node --env-file="$HOME/Downloads/.env" --experimental-strip-types scripts/test-connected.mjs (only approved test project with PB_TEST_RECORDS=approved and PB_HOSTED_TEST=approved, briefly publishes synthetic data)
+
+Before launch remove PB_DEMO_LOGIN, archive demo content, provide real authentication and approved policy settings, and rerun scripts/check-launch.mjs. The launch guard intentionally fails with incomplete configuration.

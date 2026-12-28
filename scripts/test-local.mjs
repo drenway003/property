@@ -30,7 +30,7 @@ if(process.argv.includes('--inventory')){
     const key=path.slice('/api/v1/'.length);
     let expected=200;
     if(path.startsWith('/api/v1/')){
-      if(/^(dev\/|catalog$|checkout$|promotions|membership$|listings\/example|media\/photos\/.+\/0$)/.test(key))expected=404;
+      if(key==="auth/demo"||/^(dev\/|catalog$|checkout$|promotions|membership$|listings\/example|media\/photos\/.+\/0$)/.test(key))expected=404;
       else if(['account/password','auth/login','auth/signup'].includes(key))expected=410;
       else if(['recovery','account/delete','account/delete/status','auth/otp/request'].includes(key))expected=422;
       else if(['auth/otp/verify','staff/auth/login'].includes(key))expected=400;

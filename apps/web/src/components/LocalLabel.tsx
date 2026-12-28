@@ -1,6 +1,44 @@
 'use client';
 import {useAppState} from './AppState';
 const translations:Record<string,[string,string]>={
+"Listing review queue":["දැන්වීම් සමාලෝචනය","விளம்பர மதிப்பாய்வு"],
+"User verification (blue)":["පරිශීලක තහවුරු කිරීම (නිල්)","பயனர் சரிபார்ப்பு (நீலம்)"],
+"Property verification (green)":["දේපළ තහවුරු කිරීම (කොළ)","சொத்து சரிபார்ப்பு (பச்சை)"],
+"Business enrollment":["ව්‍යාපාර ලියාපදිංචිය","வணிகப் பதிவு"],
+"Abuse reports":["අනිසි භාවිතය පිළිබඳ පැමිණිලි","முறைகேட்டுப் புகார்கள்"],
+"Support and appeals":["සහාය සහ අභියාචනා","உதவி மற்றும் மேல்முறையீடுகள்"],
+"Deletion queue":["මකාදැමීම් ඉල්ලීම්","நீக்கக் கோரிக்கைகள்"],
+"Staff accounts & control":["කාර්ය මණ්ඩල ගිණුම් හා පාලනය","பணியாளர் கணக்குகள் மற்றும் கட்டுப்பாடு"],
+"Audit log":["විගණන සටහන","தணிக்கைப் பதிவு"],
+"Customers":["පාරිභෝගිකයින්","வாடிக்கையாளர்கள்"],
+"Posting settings":["දැන්වීම් සැකසුම්","விளம்பர அமைப்புகள்"],
+"Select an available queue":["ලබාගත හැකි ලැයිස්තුවක් තෝරන්න","கிடைக்கும் பட்டியலைத் தேர்ந்தெடுக்கவும்"],
+"Dismiss":["ඉවත දමන්න","தள்ளுபடி செய்"],
+"Uphold":["පැමිණිල්ල පිළිගන්න","புகாரை ஏற்கவும்"],
+"Start review":["සමාලෝචනය අරඹන්න","மதிப்பாய்வைத் தொடங்கவும்"],
+"Resolve":["විසඳන්න","தீர்க்கவும்"],
+"Create staff account":["කාර්ය මණ්ඩල ගිණුමක් සාදන්න","பணியாளர் கணக்கை உருவாக்கவும்"],
+"Change staff password":["කාර්ය මණ්ඩල මුරපදය වෙනස් කරන්න","பணியாளர் கடவுச்சொல்லை மாற்றவும்"],
+"Update password":["මුරපදය යාවත්කාලීන කරන්න","கடவுச்சொல்லைப் புதுப்பிக்கவும்"],
+"Staff sign-in required":["කාර්ය මණ්ඩල පිවිසුම අවශ්‍යයි","பணியாளர் உள்நுழைவு தேவை"],
+"Wrong staff portal":["වැරදි කාර්ය මණ්ඩල පිවිසුමකි","தவறான பணியாளர் நுழைவாயில்"],
+"Info":["තොරතුරු","தகவல்"],
+
+"Operator":["සේවා සපයන්නා","சேவை வழங்குநர்"],
+"Privacy contact":["පෞද්ගලිකත්වය පිළිබඳ විමසීම්","தனியுரிமை தொடர்பு"],
+"Web hosting is provided by Render.":["වෙබ් අඩවිය Render සේවාවේ සත්කාරකත්වය ලබයි.","இணையதளத்தை Render வழங்குகிறது."],
+"Super Admin Portal":["ප්‍රධාන පරිපාලක පිවිසුම","தலைமை நிர்வாகி தளம்"],
+"Central Admin Portal":["මධ්‍යම පරිපාලක පිවිසුම","மத்திய நிர்வாகி தளம்"],
+"Area Admin Portal":["ප්‍රාදේශීය පරිපාලක පිවිසුම","பிராந்திய நிர்வாகி தளம்"],
+"Support Agent Portal":["සහාය නිලධාරී පිවිසුම","உதவி அலுவலர் தளம்"],
+"Finance Officer Portal":["මූල්‍ය නිලධාරී පිවිසුම","நிதி அலுவலர் தளம்"],
+"Signing in...":["පිවිසෙමින් පවතී…","உள்நுழைகிறது…"],
+"Checking staff session...":["කාර්ය මණ්ඩල සැසිය පරීක්ෂා කරමින්…","பணியாளர் அமர்வு சரிபார்க்கப்படுகிறது…"],
+"Internal access only. Staff accounts cannot self-register — accounts are created and managed by Super Admin or Central Admin.":["කාර්ය මණ්ඩලයට පමණි. ගිණුම් සාදන්නේ සහ පාලනය කරන්නේ ප්‍රධාන හෝ මධ්‍යම පරිපාලකයින් විසිනි.","பணியாளர்களுக்கு மட்டும். தலைமை அல்லது மத்திய நிர்வாகிகள் மட்டுமே பணியாளர் கணக்குகளை உருவாக்கி நிர்வகிப்பார்கள்."],
+"Remove this photo from the draft?":["මෙම ඡායාරූපය කෙටුම්පතෙන් ඉවත් කරන්නද?","இந்தப் படத்தை வரைவிலிருந்து அகற்றவா?"],
+"Add photos · 3–15 required for review":["ඡායාරූප එක් කරන්න · පරීක්ෂාවට 3–15 අවශ්‍යයි","படங்களைச் சேர்க்கவும் · மதிப்பாய்வுக்கு 3–15 தேவை"],
+"Only one replacement can be reviewed at a time. The current photo stays visible until approval.":["වරකට එක් ඡායාරූපයක් පමණක් සමාලෝචනය කළ හැකිය. අනුමැතිය ලැබෙන තුරු පවතින ඡායාරූපය පෙන්වයි.","ஒரு நேரத்தில் ஒரு மாற்றம் மட்டுமே மதிப்பாய்வு செய்யப்படும். அனுமதி கிடைக்கும் வரை தற்போதைய படம் தெரியும்."],
+
 "Terms of Use":["භාවිත නියමයන්","பயன்பாட்டு விதிமுறைகள்"],
 "Draft terms (legal review pending)":["කෙටුම්පතකි. නීතිමය සමාලෝචනය අවසන් නැත.","வரைவு. சட்ட மீளாய்வு இன்னும் முடியவில்லை."],
 "Property Book connects property seekers and advertisers across Sri Lanka. Final terms must be reviewed by Sri Lankan counsel before public production launch.":["Property Book ශ්‍රී ලංකාවේ දේපළ සොයන අය හා දැන්වීම් පළ කරන්නන් සම්බන්ධ කරයි. මහජන භාවිතයට පෙර ශ්‍රී ලංකාවේ නීතිඥයෙකු අවසන් නියමයන් සමාලෝචනය කළ යුතුය.","இலங்கையில் சொத்து தேடுபவர்களையும் விளம்பரதாரர்களையும் Property Book இணைக்கிறது. பொதுப் பயன்பாட்டுக்கு முன் இலங்கைச் சட்டத்தரணி இறுதி விதிமுறைகளை மீளாய்வு செய்ய வேண்டும்."],
@@ -427,6 +465,7 @@ const translations:Record<string,[string,string]>={
   "மீண்டும் செயல்படுத்து"
  ]
 };
+export function translatedLabel(text:string,locale:string){return locale==='en'?text:translations[text]?.[locale==='si'?0:1]||text}
 export function LocalLabel({text}:{text:string}){
  const {locale}=useAppState();
  return locale==='en'?text:translations[text]?.[locale==='si'?0:1]||text;

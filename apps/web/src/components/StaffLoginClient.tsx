@@ -142,18 +142,18 @@ export function StaffLoginClient({ portal, devMode = false }: { portal: StaffPor
         <div className="card pad col gap-4">
           <div className="row gap-2">
             <IconShieldCheck size={20} />
-            <h1 className="lg bold">{meta.title}</h1>
+            <h1 className="lg bold"><LocalLabel text={meta.title}/></h1>
           </div>
           <p className="sm muted">{meta.subtitle}</p>
 
           <div className="notice notice-info">
             <span>
-              Internal access only. Staff accounts cannot self-register — accounts are created and managed by Super Admin or Central Admin.
+              <LocalLabel text="Internal access only. Staff accounts cannot self-register — accounts are created and managed by Super Admin or Central Admin."/>
             </span>
           </div>
 
           {checking ? (
-            <div className="sm muted">Checking staff session...</div>
+            <div className="sm muted"><LocalLabel text="Checking staff session..."/></div>
           ) : (
             <form className="col gap-4" onSubmit={handleSubmit}>
               {setup&&<img width={224} height={224} src={setup.qr} alt="Private authenticator setup QR code"/>}
@@ -203,7 +203,7 @@ export function StaffLoginClient({ portal, devMode = false }: { portal: StaffPor
               )}
 
               <button type="submit" disabled={busy||Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY&&!challenge)} className="btn btn-primary btn-block">
-                {busy ? 'Signing in...' : `Sign in to ${meta.title}`}
+                {busy ? <LocalLabel text="Signing in..."/> : <LocalLabel text="Log in"/>}
               </button>
             </form>
           )}

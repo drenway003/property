@@ -61,7 +61,7 @@ export async function PATCH(req: NextRequest) {
     };
     if (!next.call && !next.whatsapp) {
       return NextResponse.json(
-        { error: 'CONTACT_REQUIRED', message: 'Keep at least one way for people to contact you, or unpublish your listings first.' },
+        { error: 'CONTACT_REQUIRED', message: 'Choose at least one contact option. You can turn off contact on individual listings.' },
         { status: 422, headers: NO_STORE }
       );
     }
@@ -96,7 +96,7 @@ export async function PATCH(req: NextRequest) {
 
   if (consents.length) {
     await sb.from('consent_records').insert(
-      consents.map((c) => ({ profile_id: user.id, consent_type: c.consent_type, policy_version: 'v1.0-draft', granted: c.granted, source: 'web' }))
+      consents.map((c) => ({ profile_id: user.id, consent_type: c.consent_type, policy_version: process.env.POLICY_VERSION || 'v1.0-draft', granted: c.granted, source: 'web' }))
     );
   }
   await sb.from('audit_logs').insert({

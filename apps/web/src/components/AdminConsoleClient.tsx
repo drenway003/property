@@ -438,7 +438,7 @@ export function AdminConsoleClient({
         </header>
         <main className="pb-narrow page-pad col gap-4" style={{ paddingTop: 40 }}>
           <div className="card pad col gap-3">
-            <h1 className="md bold">{staff ? 'Wrong staff portal' : 'Staff sign-in required'}</h1>
+            <h1 className="md bold"><LocalLabel text={staff ? 'Wrong staff portal' : 'Staff sign-in required'}/></h1>
             <p className="sm muted">
               {staff
                 ? `You are currently signed in as ${ROLE_LABELS[staff.staff_role!]} (${staff.email || staff.display_name}). This console requires a matching portal role.`
@@ -534,17 +534,17 @@ export function AdminConsoleClient({
               style={{ border: 0, background: tab === n.id ? undefined : 'transparent', textAlign: 'left', width: '100%' }}
               onClick={() => setTab(n.id)}
             >
-              {n.label}{queueSize(n.id)!==null?' ('+queueSize(n.id)+')':''}
+              <LocalLabel text={n.label}/>{queueSize(n.id)!==null?' ('+queueSize(n.id)+')':''}
             </button>
           ))}
         </aside>
 
         <main className="grow page-pad col gap-4">
-          <h1 className="section-title">{current?.label||'Select an available queue'}</h1>
+          <h1 className="section-title"><LocalLabel text={current?.label||'Select an available queue'}/></h1>
           <label className="pb-admin-select">Go to
             <select className="field" value={current?.id||''} onChange={e=>setTab(e.target.value as QueueTab)}>
               {!current&&<option value="">Choose a queue</option>}
-              {navItems.map(n=><option key={n.id} value={n.id}>{n.label}</option>)}
+              {navItems.map(n=><option key={n.id} value={n.id}><LocalLabel text={n.label}/></option>)}
             </select>
           </label>
           {review&&<dialog className="pb-review card pad" ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={()=>setReview(null)}>
@@ -562,7 +562,7 @@ export function AdminConsoleClient({
           <div className="chip-scroll pb-mobile-flex">
             {navItems.map((n) => (
               <button key={n.id} type="button" className={`chip ${tab === n.id ? 'on' : ''}`} onClick={() => setTab(n.id)}>
-                {n.label}{queueSize(n.id)!==null?' ('+queueSize(n.id)+')':''}
+                <LocalLabel text={n.label}/>{queueSize(n.id)!==null?' ('+queueSize(n.id)+')':''}
               </button>
             ))}
           </div>
@@ -585,7 +585,7 @@ export function AdminConsoleClient({
             <div className="col gap-4">
               <div className="card pad row between wrap gap-3">
                 <div className="col">
-                  <h1 className="md bold">Staff accounts &amp; access control</h1>
+                  <h1 className="md bold"><LocalLabel text="Staff accounts &amp; control"/></h1>
                   <span className="xs muted">
                     {isSuper
                       ? 'Super Admin can create and control Central Admins, Area Admins, Support, and Finance accounts.'
@@ -868,7 +868,7 @@ export function AdminConsoleClient({
                         <div className="row gap-2 wrap">
                           <span className="tag tag-pending">{r.status}</span>
                           <button type="button" className="btn btn-sm btn-primary" onClick={() => act('user_verif', r.id, 'verify')}><LocalLabel text={"Verify"}/></button>
-                          <button type="button" className="btn btn-sm" onClick={() => act('user_verif', r.id, 'info_required')}>Info</button>
+                          <button type="button" className="btn btn-sm" onClick={() => act('user_verif', r.id, 'info_required')}><LocalLabel text="Info"/></button>
                           <button type="button" className="btn btn-sm btn-danger" onClick={() => act('user_verif', r.id, 'reject')}><LocalLabel text={"Reject"}/></button>
                         </div>
                       </td>
@@ -916,8 +916,8 @@ export function AdminConsoleClient({
                           <span className="tag tag-rejected">{r.status}</span>
                           {r.status === 'open' && (
                             <>
-                              <button type="button" className="btn btn-sm" onClick={() => act('reports', r.id, 'dismiss')}>Dismiss</button>
-                              <button type="button" className="btn btn-sm btn-danger" onClick={() => act('reports', r.id, 'uphold')}>Uphold</button>
+                              <button type="button" className="btn btn-sm" onClick={() => act('reports', r.id, 'dismiss')}><LocalLabel text="Dismiss"/></button>
+                              <button type="button" className="btn btn-sm btn-danger" onClick={() => act('reports', r.id, 'uphold')}><LocalLabel text="Uphold"/></button>
                             </>
                           )}
                         </div>
@@ -927,8 +927,8 @@ export function AdminConsoleClient({
 
                   {!loading && tab==='tickets'&&queues.tickets?.map(t=><tr key={t.id}>
                     <td>{t.category}</td><td>{t.subject}<p>{t.body}</p></td><td>{t.status}</td><td>
-                    <button className="btn btn-sm" onClick={()=>act('tickets',t.id,'in_progress')}>Start review</button>
-                    <button className="btn btn-primary btn-sm" onClick={()=>act('tickets',t.id,'resolved')}>Resolve</button></td>
+                    <button className="btn btn-sm" onClick={()=>act('tickets',t.id,'in_progress')}><LocalLabel text="Start review"/></button>
+                    <button className="btn btn-primary btn-sm" onClick={()=>act('tickets',t.id,'resolved')}><LocalLabel text="Resolve"/></button></td>
                   </tr>)}
                   {!loading && tab === 'deletions' && queues.deletions.map((r) => (
                     <tr key={r.id}>
@@ -958,7 +958,7 @@ export function AdminConsoleClient({
           >
             <div className="handle" />
             <div className="row between">
-              <h2 className="section-title" id="create-staff-title">Create staff account</h2>
+              <h2 className="section-title" id="create-staff-title"><LocalLabel text="Create staff account"/></h2>
               <button type="button" className="icon-btn" aria-label="Close" onClick={() => setCreateOpen(false)}>
                 <IconClose size={20} />
               </button>
@@ -1122,7 +1122,7 @@ export function AdminConsoleClient({
           >
             <div className="handle" />
             <div className="row between">
-              <h2 className="section-title" id="staff-pw-title">Change staff password</h2>
+              <h2 className="section-title" id="staff-pw-title"><LocalLabel text="Change staff password"/></h2>
               <button type="button" className="icon-btn" aria-label="Close" onClick={() => setPwOpen(false)}>
                 <IconClose size={20} />
               </button>
@@ -1140,7 +1140,7 @@ export function AdminConsoleClient({
               <input className="input" type="password" minLength={8} value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} required />
             </label>
             {pwError && <div className="notice notice-danger" role="alert">{pwError}</div>}
-            <button type="submit" className="btn btn-primary btn-block">Update password</button>
+            <button type="submit" className="btn btn-primary btn-block"><LocalLabel text="Update password"/></button>
           </form>
         </div>
       )}

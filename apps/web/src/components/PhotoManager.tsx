@@ -1,12 +1,14 @@
 'use client';
-import {LocalLabel} from '@/components/LocalLabel';
+import {useAppState} from './AppState';
+import {LocalLabel,translatedLabel} from '@/components/LocalLabel';
 import {useState} from 'react';
 export function PhotoManager({id,initial=0}:{id:string;initial?:number}){
+  const {locale}=useAppState();
   const [message,set]=useState('');
   const [count,setCount]=useState(initial);
   const [version,bump]=useState(0);
   async function move(from:number,to:number,remove=false){
-    if(remove&&!window.confirm("Remove this photo from the draft?"))return;
+    if(remove&&!window.confirm(translatedLabel("Remove this photo from the draft?",locale)))return;
     wait(true);
     try{
       const r=await fetch('/api/v1/media/photos/'+id+'/order',{method:'PATCH',headers:{'X-Requested-With':'PropertyBook','Content-Type':'application/json'},body:JSON.stringify({from,to,total:count,remove})});
@@ -17,7 +19,7 @@ export function PhotoManager({id,initial=0}:{id:string;initial?:number}){
   }
   const [busy,wait]=useState(false);
   return <div className="col gap-2">
-    <label>Add photos · 3–15 required for review
+    <label><LocalLabel text="Add photos · 3–15 required for review"/>
       <input className="field" type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={busy} onChange={async e=>{
         const files=Array.from(e.target.files||[]);
         e.target.value='';
@@ -48,7 +50,7 @@ export function PhotoManager({id,initial=0}:{id:string;initial?:number}){
 export function ReplacePhoto({id,count,reload}:{id:string;count:number;reload:()=>void}){
  const [index,select]=useState(0),[busy,wait]=useState(false),[message,report]=useState('');
  return <details className="card pad"><summary><LocalLabel text={"Replace a photo"}/></summary>
- <p>Only one replacement can be reviewed at a time. The current photo stays visible until approval.</p>
+ <p><LocalLabel text="Only one replacement can be reviewed at a time. The current photo stays visible until approval."/></p>
  <form className="col gap-2" onSubmit={async e=>{
    e.preventDefault();
    const image=new FormData(e.currentTarget).get('photo');
