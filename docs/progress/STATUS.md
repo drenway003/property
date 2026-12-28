@@ -214,3 +214,13 @@ Run npm run typecheck, npm test, npm run verify:design-lock, npm run build and n
 - node --env-file="$HOME/Downloads/.env" --experimental-strip-types scripts/test-connected.mjs (only approved test project with PB_TEST_RECORDS=approved and PB_HOSTED_TEST=approved, briefly publishes synthetic data)
 
 Before launch remove PB_DEMO_LOGIN, archive demo content, provide real authentication and approved policy settings, and rerun scripts/check-launch.mjs. The launch guard intentionally fails with incomplete configuration.
+
+## Hosted demo posting correction - bd7a7cc
+
+This section supersedes the earlier read-only preview description. The login demo supports isolated test drafts, gallery uploads and a simulated review submission. It never inserts the demo records into the real moderation queue or public feed. The preview belongs to one browser and ends after 30 minutes, logout, or process restart. It is intentionally limited to three drafts and does not grant access to customer records or admin actions.
+
+The hosted Playwright run (node scripts/test-live-demo.mjs) opened Post as a guest, signed in with the displayed test code, returned to Post, refreshed, saved a land sale, uploaded three different images, reopened My listings, refreshed again, submitted and checked pending review. Guest access to the test property and its media was denied. Logout removed access. All 32 unit tests, type checking and design checks passed.
+
+The authenticated synthetic provider workflow is separate. It exercised real R2 storage and staff approval on the hosted service. Resuming a paused ad sent it for review and the server refused to mark it sold until approval. Cleanup verified five image removals and zero test profiles. The hosted layout check covered 18 paths at 360, 390, 768 and 1440 px with no horizontal overflow. The final low-volume hosted sample completed 28 requests at concurrency 1, 2 and 4. This does not establish production capacity.
+
+Remaining release conditions include actual customer authentication, owner staff authenticator enrollment and a human Turnstile sign-in test, approved legal and retention information, guarded purge scheduling, a real backup and recovery rehearsal, review of residual English copy, removal of test accounts and sample data before launch, and representative production load testing. Keep test flags off except PB_DEMO_LOGIN during the preview.
