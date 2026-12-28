@@ -1,3 +1,4 @@
+import {removePhotos} from '@/lib/durable';
 import {keepImage,discardImage,promoteGallery} from '@/lib/durable';
 import {localControls} from '@/lib/controls';
 import {localSandbox,sandbox} from '@/lib/sandbox';
@@ -158,9 +159,10 @@ export async function POST(req: NextRequest) {
         }
       }
       if(photo)await discardImage(photo.object_key,'temp');
+      const cleaned=!photo||!approved||await removePhotos(sb,id,row.owner_profile_id).catch(()=>false);
       const audit=await sb.from('audit_logs').insert({actor_profile_id:user.id,actor_staff_id:user.staff_id,action:'listing_revision.'+decision,object_type:'listing',object_id:id,district_id:row.district_id,reason,new_values:{revision_id:body.revision_id}});
       if(audit.error)return NextResponse.json({message:'Decision saved but the audit entry failed.'},{status:503});
-      return NextResponse.json({ok:true,status:'active'},{headers:NO_STORE});
+      return NextResponse.json({ok:true,cleanup_pending:!cleaned,status:'active'},{headers:NO_STORE});
     }
     if(row.status!=='pending_review')return NextResponse.json({message:'Already reviewed.'},{status:409});
     const nextStatus = decision === 'approve' ? 'active' : 'rejected';

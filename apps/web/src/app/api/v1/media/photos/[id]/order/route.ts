@@ -1,3 +1,4 @@
+import {removePhotos} from '@/lib/durable';
 import {listingSession} from '@/lib/preview-listings';
 import {NextRequest,NextResponse} from 'next/server';
 import {assertOriginSafeForCookieMutation,checkRateLimit} from '@/lib/auth';
@@ -21,6 +22,7 @@ export async function PATCH(req:NextRequest,{params}:{params:Promise<{id:string}
    if(!local){
      const result=await db!.rpc("detach_draft_photo",{p_listing:id,p_owner:auth.user.id,p_position:from,p_total:count});
      if(result.error||result.data!==count-1)return fail("Reload the draft and retry.",409);
+     if(!await removePhotos(db!,id,auth.user.id).catch(()=>false))return fail("Photo detached. Storage cleanup pending.",503);
    }else{
      const gallery=sandbox.images.get(id)!;
      const order=Array.from({length:count},(_,i)=>row.attributes?.photo_order?.[i]??i);

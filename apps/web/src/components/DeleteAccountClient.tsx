@@ -69,13 +69,13 @@ export function DeleteAccountClient() {
         {receipt ? (
           <div className="card pad col gap-4">
             <div className="row gap-2">
-              <span className="tag tag-active">Request received</span>
+              <span className="tag tag-active">{receipt.status==='completed'?'Completed':'Request received'}</span>
               <span className="xs muted">{receipt.receipt_code}</span>
             </div>
-            <h1 className="lg bold">Your deletion request is recorded</h1>
+            <h1 className="lg bold">{receipt.status==='completed'?'Your account has been deleted':'Your deletion request is recorded'}</h1>
             <p className="sm muted">
-              {receipt.message ||
-                `Target completion within 30 calendar days (${new Date(receipt.due_at).toLocaleDateString('en-LK')}).`}
+              {receipt.status==='completed'?'Keep your receipt code for your records.':receipt.message ||
+                'Deletion is pending. Use your receipt code to check the status.'}
             </p>
             <div className="col gap-3">
               {receipt.steps.map((s) => (

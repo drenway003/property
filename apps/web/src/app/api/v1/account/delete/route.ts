@@ -1,3 +1,5 @@
+import {eraser} from '@/lib/erasure.mjs';
+import {createR2PresignedUrl} from '@/lib/r2';
 import {localSandbox,sandbox} from '@/lib/sandbox';
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
@@ -85,6 +87,15 @@ export async function POST(req: NextRequest) {
     }
 
     const row = data[0] as { request_id: string; receipt_code: string; status: string; due_at: string };
+    // Only accelerate a newly confirmed customer's own revocation.
+    const now=new Date().toISOString();
+    const due=await sb.from('deletion_requests').update({due_at:now})
+      .eq('id',row.request_id).eq('profile_id',signedInUser.id).eq('status','access_revoked').select('id').maybeSingle();
+    if(due.data){
+      row.due_at=now;
+      const result=await eraser(createR2PresignedUrl)(sb,row.request_id,true).catch(()=>'pending');
+      if(result==='completed')row.status='completed';
+    }
     const res = NextResponse.json(
       {
         receipt_code: row.receipt_code,
@@ -94,10 +105,10 @@ export async function POST(req: NextRequest) {
         steps: [
           { name: 'Account marked deletion in progress & sessions revoked', status: 'completed' },
           { name: 'Public listings & business profile unpublished', status: 'completed' },
-          { name: 'Media and profile deletion pending. Backup handling requires separate review.', status: 'pending' },
+          row.status==='completed'?{ name:'Account and media erased. Backup handling requires separate review.',status:'completed' }:{ name: 'Media and profile deletion pending. Backup handling requires separate review.', status: 'pending' },
         ],
       },
-      { headers: NO_STORE }
+      { status: row.status==='completed'?200:202, headers: NO_STORE }
     );
     clearSessionCookies(res, req);
     return res;

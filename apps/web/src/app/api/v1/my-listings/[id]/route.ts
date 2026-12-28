@@ -1,3 +1,4 @@
+import {removePhotos} from '@/lib/durable';
 import {previewUser} from '@/lib/preview-listings';
 import {completeSpecs} from '@/lib/posting';
 import {formRule} from '@/lib/terms';
@@ -386,7 +387,7 @@ export async function DELETE(req: NextRequest, context: { params: Promise<{ id: 
     .eq('id', id)
     .maybeSingle();
 
-  if (!existing || existing.status === 'removed') {
+  if (!existing) {
     return NextResponse.json({ error: 'NOT_FOUND', message: 'Listing not found.' }, { status: 404, headers: NO_STORE });
   }
   if (existing.owner_profile_id !== user.id) {
@@ -413,6 +414,8 @@ export async function DELETE(req: NextRequest, context: { params: Promise<{ id: 
     new_values: { status: 'removed' },
   });
 
+  if(!await removePhotos(sb,id,user.id,true).catch(()=>false))
+    return NextResponse.json({message:'Listing hidden. Photo cleanup pending.'},{status:503,headers:NO_STORE});
   return NextResponse.json({ ok: true }, { headers: NO_STORE });
 }
 
