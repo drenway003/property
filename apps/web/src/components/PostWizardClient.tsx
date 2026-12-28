@@ -37,6 +37,7 @@ export function PostWizardClient(){
   const rule=formRule(options.rules,type,selected,answers);
   const blocked=denied(rule,user);
   return <main className="pb-narrow page-pad col gap-4">
+    {user.phone_e164==="0000000000"&&<p className="notice notice-info"><LocalLabel text="Test workspace. Save up to three drafts and try submission here. Only you can see them. They disappear on logout, restart or after 30 minutes."/></p>}
     <Link href="/my-listings"><LocalLabel text={"My listings"}/></Link>
     <h1 className="section-title">{tr('Post a property')}</h1>
     <div className="row gap-2 wrap">{(['en','si','ta'] as const).map(l=><button type="button" key={l} aria-pressed={locale===l} className={'chip '+(locale===l?'on':'')} onClick={()=>setLocale(l)}>{{en:'English',si:'සිංහල',ta:'தமிழ்'}[l]}</button>)}</div>

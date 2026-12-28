@@ -1,3 +1,4 @@
+import {forgetPreview} from '@/lib/preview-listings';
 import { localSandbox, sandbox } from '@/lib/sandbox';
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
@@ -30,7 +31,7 @@ export async function POST(req: NextRequest) {
   }
 
   const res = NextResponse.json({ ok: true }, { headers: { 'Cache-Control': 'no-store' } });
-  sandbox.demoSessions.delete(req.cookies.get('__Host-pbDemo')?.value||'');
+  forgetPreview(req.cookies.get('__Host-pbDemo')?.value||'');
   res.cookies.set('__Host-pbDemo','',{secure:true,httpOnly:true,path:'/',maxAge:0});
   clearSessionCookies(res, req);
   return res;

@@ -1,3 +1,4 @@
+import {previewUser} from '@/lib/preview-listings';
 import {createR2PresignedUrl,isR2Configured} from '@/lib/r2';
 import {createServerAdminSupabaseClient} from '@/lib/supabase';
 import {NextRequest,NextResponse} from 'next/server';
@@ -8,6 +9,14 @@ export async function GET(req:NextRequest,{params}:{params:Promise<{id:string;po
  const {id,position}=await params;
  const missing=()=>new NextResponse(null,{status:404});
  if(!/^([0-9]|1[0-4])$/.test(position))return missing();
+ const demo=previewUser(req);
+ if(demo&&sandbox.listings.has(id)){
+   const draft=sandbox.listings.get(id)!;
+   if(draft.owner_profile_id!==demo.id||draft.status==='removed')return missing();
+   const index=(draft.attributes as {photo_order?:number[]})?.photo_order?.[Number(position)]??Number(position);
+   const bytes=Array.from(sandbox.images.get(id)?.values()||[])[index];
+   return bytes?new NextResponse(new Uint8Array(bytes),{headers:{'Content-Type':'image/webp','Cache-Control':'private, no-store'}}):missing();
+ }
  const db=createServerAdminSupabaseClient();
  const row=db?(await db.from('listings').select('owner_profile_id,district_id,status,attributes,expires_at').eq('id',id).maybeSingle()).data:localSandbox(req)?sandbox.listings.get(id):null;
  if(!row||row.status==='removed')return missing();

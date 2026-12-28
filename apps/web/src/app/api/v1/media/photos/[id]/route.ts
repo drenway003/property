@@ -1,13 +1,14 @@
+import {listingSession,previewFull} from '@/lib/preview-listings';
 import {NextRequest,NextResponse} from 'next/server';
 import sharp from 'sharp';
-import {requireUser,assertOriginSafeForCookieMutation,checkRateLimit} from '@/lib/auth';
+import {assertOriginSafeForCookieMutation,checkRateLimit} from '@/lib/auth';
 import {createServerAdminSupabaseClient} from '@/lib/supabase';
 import {localSandbox,sandbox} from '@/lib/sandbox';
 import {createR2PresignedUrl,isR2Configured} from '@/lib/r2';
 
 export async function POST(req:NextRequest,{params}:{params:Promise<{id:string}>}){
   const fail=(message:string,status=422)=>NextResponse.json({message},{status});
-  const auth=await requireUser(req);
+  const auth=await listingSession(req);
   if('response' in auth)return auth.response;
   if(!assertOriginSafeForCookieMutation(req))return fail('Invalid origin',403);
   if(!(await checkRateLimit('media:user:'+auth.user.id,30,600000)).allowed)return fail('Try again later.',429);
@@ -19,7 +20,7 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{id:string}>
   const size=Number(req.headers.get('content-length'));
   if(!size||size>10485760)return fail('Choose a photo under 10 MB.',413);
   const db=createServerAdminSupabaseClient();
-  const local=localSandbox(req);
+  const local=('preview' in auth||localSandbox(req));
   if(!local && (!db||!isR2Configured()))return fail('Photo storage unavailable. Your draft is saved.',503);
   const row=local?sandbox.listings.get(id):(await db!.from('listings').select('owner_profile_id,status,updated_at,attributes').eq('id',id).maybeSingle()).data;
   if(!row||row.owner_profile_id!==auth.user.id||!(replacing?row.status==='active':['draft','rejected','expired'].includes(String(row.status))))return fail('Choose an editable draft.',403);
@@ -47,9 +48,10 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{id:string}>
   if(local){
     const images=sandbox.images.get(id)||new Map<string,Buffer>();
     if(images.size>=15||images.has(hash))return fail('Duplicate or too many photos.');
+    if('preview' in auth&&previewFull(bytes.length))return fail('Preview storage is full. Try again later.',503);
     images.set(hash,bytes);
     sandbox.images.set(id,images);
-    return NextResponse.json({count:images.size,sandbox:true});
+    return NextResponse.json({count:images.size,sandbox:!('preview' in auth)});
   }
   const objectKey='processed/'+auth.user.id+'/'+id+'/'+crypto.randomUUID()+'.webp';
   const signed=createR2PresignedUrl({method:'PUT',bucketRole:'temp',objectKey,expiresSeconds:90});

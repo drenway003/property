@@ -1,6 +1,8 @@
 'use client';
 import {useAppState} from './AppState';
 const translations:Record<string,[string,string]>={
+"Test workspace. Save up to three drafts and try submission here. Only you can see them. They disappear on logout, restart or after 30 minutes.":["පරීක්ෂණ සඳහා කෙටුම්පත් තුනක් දක්වා සුරැකිය හැකිය. ඔබට පමණක් පෙනෙන ඒවා ඉවත් වූ විට, නැවත ආරම්භයේදී හෝ මිනිත්තු 30කින් මැකේ.","சோதனைக்காக மூன்று வரைவுகள் வரை சேமித்து அனுப்பலாம். உங்களுக்கு மட்டுமே தெரியும். வெளியேறும்போது, மீள்தொடக்கத்தில் அல்லது 30 நிமிடங்களில் அவை நீங்கும்."],
+
 "Listing review queue":["දැන්වීම් සමාලෝචනය","விளம்பர மதிப்பாய்வு"],
 "User verification (blue)":["පරිශීලක තහවුරු කිරීම (නිල්)","பயனர் சரிபார்ப்பு (நீலம்)"],
 "Property verification (green)":["දේපළ තහවුරු කිරීම (කොළ)","சொத்து சரிபார்ப்பு (பச்சை)"],

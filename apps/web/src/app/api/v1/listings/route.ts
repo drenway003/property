@@ -1,3 +1,4 @@
+import {previewUser} from '@/lib/preview-listings';
 import {formRule} from '@/lib/terms';
 import {details,denied} from '@/lib/terms';
 import {controls} from '@/lib/controls';
@@ -49,14 +50,16 @@ export async function GET(req: NextRequest) {
 
 // Create a draft or pending_review listing in Supabase
 export async function POST(req: NextRequest) {
-  const sb = createServerAdminSupabaseClient();
-  if (!sb && !localSandbox(req)) return NextResponse.json({ error: 'SUPABASE_NOT_CONFIGURED', message: 'Listing storage is unavailable. Nothing was saved.' }, { status: 503 });
+  const preview=previewUser(req);
+  const sb = preview?null:createServerAdminSupabaseClient();
+  if (!sb && !preview && !localSandbox(req)) return NextResponse.json({ error: 'SUPABASE_NOT_CONFIGURED', message: 'Listing storage is unavailable. Nothing was saved.' }, { status: 503 });
 
   if (!assertOriginSafeForCookieMutation(req)) {
     return NextResponse.json({ error: 'INVALID_ORIGIN' }, { status: 403 });
   }
 
-  const sessionUser = await getAuthenticatedUser(req);
+  if(preview && Number(req.headers.get("content-length"))>65536)return NextResponse.json({message:"Draft too large."},{status:413});
+  const sessionUser = preview ?? await getAuthenticatedUser(req);
   if (!sessionUser) {
     return NextResponse.json(
       { error: 'AUTH_REQUIRED', message: 'Please log in before submitting a listing.' },
@@ -88,6 +91,7 @@ export async function POST(req: NextRequest) {
   const id=crypto.randomUUID();
   const draft={...parsed,id,slug:'property-'+id,owner_profile_id:sessionUser.id,status:'draft'};
   if(!sb){
+    if(preview&&Array.from(sandbox.listings.values()).filter(r=>r.owner_profile_id===preview.id&&r.status!=='removed').length>=3)return NextResponse.json({message:'You have reached your listing limit.'},{status:409});
     const item={...draft,public_code:'TEST-'+id.slice(0,6),created_at:new Date().toISOString(),updated_at:new Date().toISOString(),currency:'LKR',sandbox:true};
     sandbox.listings.set(id,item);
     return NextResponse.json({item},{status:201});

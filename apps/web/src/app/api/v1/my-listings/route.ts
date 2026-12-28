@@ -1,3 +1,4 @@
+import {previewUser} from '@/lib/preview-listings';
 import {localSandbox,sandbox} from '@/lib/sandbox';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/auth';
@@ -7,11 +8,12 @@ const NO_STORE = { 'Cache-Control': 'no-store' };
 
 // Returns ONLY the signed-in customer's own posted listings (all non-removed statuses).
 export async function GET(req: NextRequest) {
-  const auth = await requireUser(req);
+  const preview=previewUser(req);
+  const auth = preview ? {user:preview} : await requireUser(req);
   if ('response' in auth) return auth.response;
   const { user } = auth;
 
-  if(localSandbox(req)){
+  if(preview||localSandbox(req)){
     const items=Array.from(sandbox.listings.values()).filter(row=>row.owner_profile_id===user.id && row.status!=='removed').reverse().map(r=>({...r,views:sandbox.views.get(String(r.id))||0,edit_pending:sandbox.edits.has(String(r.id))&&!sandbox.edits.get(String(r.id))?.note,edit_note:sandbox.edits.get(String(r.id))?.note,edit_values:sandbox.edits.get(String(r.id))?.note?sandbox.edits.get(String(r.id))?.patch:undefined,mediaCount:sandbox.images.get(String(r.id))?.size||0}));
     return NextResponse.json({items},{headers:NO_STORE});
   }

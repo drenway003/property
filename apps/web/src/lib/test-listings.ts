@@ -1,13 +1,14 @@
 import {isDeepStrictEqual} from 'node:util';
 import {formRule} from '@/lib/terms';
 import {details,denied} from './terms';
-import {localControls} from './controls';
+import {controls,localControls as defaults} from './controls';
 import {NextRequest,NextResponse} from 'next/server';
 import {sandbox} from './sandbox';
 import type {AuthUser} from './auth';
 import {parsePost} from './posting';
 
 export async function changeTestListing(req:NextRequest,id:string,user:AuthUser){
+  const localControls=process.env.PB_DEMO_LOGIN==='true'?await controls():defaults;
   const row=sandbox.listings.get(id);
   const fail=(message:string,status=422)=>NextResponse.json({message},{status});
   const body=req.method==='DELETE'?{action:'remove'}:await req.json().catch(()=>null);
@@ -37,7 +38,7 @@ export async function changeTestListing(req:NextRequest,id:string,user:AuthUser)
     const used=Array.from(sandbox.listings.values()).filter(r=>r.owner_profile_id===user.id&&['active','pending_review'].includes(String(r.status))).length;
     if(used>=(user.business?10:3))return fail('You have reached your listing limit.');
   }
-  if(action==='remove'){row.status='removed';sandbox.images.delete(id)}
+  if(action==='remove'){row.status='removed';sandbox.images.delete(id);if(process.env.PB_DEMO_LOGIN==='true')sandbox.listings.delete(id)}
   else if(action==='save_edit'&&state!=='suspended'){
     const parsed=parsePost({...row,...body,category_id:row.category_id,listing_type:row.listing_type,price_rupees:body.price_rupees??Number(row.price_minor)/100},true,localControls.categories);
     if(!parsed)return fail('Check listing fields.');

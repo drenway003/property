@@ -1,3 +1,4 @@
+import {previewUser} from '@/lib/preview-listings';
 import {completeSpecs} from '@/lib/posting';
 import {formRule} from '@/lib/terms';
 import {details,denied} from '@/lib/terms';
@@ -36,7 +37,8 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
   if (!assertOriginSafeForCookieMutation(req)) {
     return NextResponse.json({ error: 'INVALID_ORIGIN' }, { status: 403, headers: NO_STORE });
   }
-  const auth = await requireUser(req);
+  const preview=previewUser(req);
+  const auth = preview ? {user:preview} : await requireUser(req);
   if ('response' in auth) return auth.response;
   const { user } = auth;
 
@@ -45,7 +47,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
     return NextResponse.json({ error: 'INVALID_ID', message: 'Invalid listing ID.' }, { status: 400, headers: NO_STORE });
   }
 
-  if(localSandbox(req))return changeTestListing(req,id,user);
+  if(preview||localSandbox(req))return changeTestListing(req,id,user);
   const sb = createServerAdminSupabaseClient();
   if (!sb) {
     return NextResponse.json({ error: 'SUPABASE_NOT_CONFIGURED' }, { status: 503, headers: NO_STORE });
@@ -362,7 +364,8 @@ export async function DELETE(req: NextRequest, context: { params: Promise<{ id: 
   if (!assertOriginSafeForCookieMutation(req)) {
     return NextResponse.json({ error: 'INVALID_ORIGIN' }, { status: 403, headers: NO_STORE });
   }
-  const auth = await requireUser(req);
+  const preview=previewUser(req);
+  const auth = preview ? {user:preview} : await requireUser(req);
   if ('response' in auth) return auth.response;
   const { user } = auth;
 
@@ -371,7 +374,7 @@ export async function DELETE(req: NextRequest, context: { params: Promise<{ id: 
     return NextResponse.json({ error: 'INVALID_ID', message: 'Invalid listing ID.' }, { status: 400, headers: NO_STORE });
   }
 
-  if(localSandbox(req))return changeTestListing(req,id,user);
+  if(preview||localSandbox(req))return changeTestListing(req,id,user);
   const sb = createServerAdminSupabaseClient();
   if (!sb) {
     return NextResponse.json({ error: 'SUPABASE_NOT_CONFIGURED' }, { status: 503, headers: NO_STORE });

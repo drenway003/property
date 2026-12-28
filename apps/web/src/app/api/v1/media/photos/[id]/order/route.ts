@@ -1,16 +1,17 @@
+import {listingSession} from '@/lib/preview-listings';
 import {NextRequest,NextResponse} from 'next/server';
-import {requireUser,assertOriginSafeForCookieMutation,checkRateLimit} from '@/lib/auth';
+import {assertOriginSafeForCookieMutation,checkRateLimit} from '@/lib/auth';
 import {localSandbox,sandbox} from '@/lib/sandbox';
 import {createServerAdminSupabaseClient} from '@/lib/supabase';
 export async function PATCH(req:NextRequest,{params}:{params:Promise<{id:string}>}){
  const fail=(message:string,status=422)=>NextResponse.json({message},{status});
- const auth=await requireUser(req);
+ const auth=await listingSession(req);
  if('response'in auth)return auth.response;
  if(!assertOriginSafeForCookieMutation(req))return fail('Invalid origin',403);
  if(!(await checkRateLimit('order:'+auth.user.id,60,60000)).allowed)return fail('Try again shortly.',429);
  if(Number(req.headers.get('content-length')||0)>1024)return fail('Request too large',413);
  const {id}=await params;
- const local=localSandbox(req),db=createServerAdminSupabaseClient();
+ const local=('preview' in auth||localSandbox(req)),db=createServerAdminSupabaseClient();
  const row=local?sandbox.listings.get(id):(await db?.from('listings').select('owner_profile_id,status,attributes,updated_at').eq('id',id).maybeSingle())?.data;
  if(!row||auth.user.id!==row.owner_profile_id||!['draft','rejected','expired'].includes(row.status))return fail('Choose an editable draft.',403);
  const count=local?sandbox.images.get(id)?.size:(await db!.from('listing_media').select('id',{count:'exact',head:true}).eq('listing_id',id).eq('exif_stripped',true).in('moderation_status',['pending','approved'])).count;

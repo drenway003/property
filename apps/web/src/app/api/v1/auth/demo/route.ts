@@ -1,3 +1,4 @@
+import {forgetPreview} from '@/lib/preview-listings';
 import {NextRequest,NextResponse} from 'next/server';
 import {randomInt,randomUUID} from 'node:crypto';
 import {assertOriginSafeForCookieMutation,checkRateLimit,getClientIp,ACCESS_COOKIE,REFRESH_COOKIE} from '@/lib/auth';
@@ -13,7 +14,7 @@ export async function POST(req:NextRequest){
   if(!(await checkRateLimit('demo:'+getClientIp(req),30,600000)).allowed)return reply({message:'Please retry later.'},429);
   const now=Date.now();
   for(const [key,item] of sandbox.demoCodes)if(item.expires<=now)sandbox.demoCodes.delete(key);
-  for(const [key,item] of sandbox.demoSessions)if(item.expires<=now)sandbox.demoSessions.delete(key);
+  for(const [key,item] of sandbox.demoSessions)if(item.expires<=now)forgetPreview(key);
   const id=req.cookies.get('__Host-pbChallenge')?.value||'';
   const current=sandbox.demoCodes.get(id);
   if(body.action==='request'){
@@ -36,6 +37,8 @@ export async function POST(req:NextRequest){
   user.phone_verified=false;
   user.contact_visibility={call:false,whatsapp:false};
   const key=randomUUID();
+  forgetPreview(req.cookies.get("__Host-pbDemo")?.value||"");
+  setTimeout(()=>forgetPreview(key),1800000).unref();
   sandbox.demoSessions.set(key,{user,expires:now+1800000});
   const res=reply({user});
   res.cookies.set('__Host-pbChallenge','',{...options,maxAge:0});

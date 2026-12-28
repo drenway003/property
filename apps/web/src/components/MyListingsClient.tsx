@@ -329,6 +329,7 @@ export function MyListingsClient() {
     <div className="col" style={{ minHeight: '100vh', background: 'var(--c-bg)' }}>
       <TopBar />
       <main className="pb-narrow page-pad pb-mobile-pad col gap-4">
+        {user?.phone_e164==="0000000000"&&<p className="notice notice-info"><LocalLabel text="Test workspace. Save up to three drafts and try submission here. Only you can see them. They disappear on logout, restart or after 30 minutes."/></p>}
         <div className="row between wrap gap-2">
           <div className="col">
             <h1 className="lg bold"><LocalLabel text={"My listings"}/></h1>
@@ -486,7 +487,7 @@ export function MyListingsClient() {
                             type="button"
                             className="btn btn-sm"
                             disabled={busy}
-                            onClick={() => runAction(item, 'submit_for_review', 'Submitted for review')}
+                            onClick={() => runAction(item, 'submit_for_review', user?.phone_e164==='0000000000'?'Test submission saved privately':'Submitted for review')}
                           >
                             Submit for review
                           </button>
