@@ -99,6 +99,9 @@ export async function POST(req: NextRequest) {
     }else if(queue==='listings' && row?.status==='pending_review' && ['approve','reject','request_changes'].includes(decision)){
       if(localControls.require_nic&&decision==='approve'&&!account?.verified)return NextResponse.json({message:'Complete identity review first.'},{status:409});
       status=decision==='approve'?'active':'rejected';
+      if(status==='active'&&sandbox.images.get(id)?.size){
+        row.attributes={...(row.attributes as Record<string,unknown>),processed_photos:true,photo_count:sandbox.images.get(id)!.size};
+      }
       if(status==='active')for(const search of sandbox.searches.values()){
           const f=search.filters;
           const owner=Array.from(sandbox.users.values()).find(u=>u.id===search.profile_id);
