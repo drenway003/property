@@ -55,7 +55,7 @@ export default function DeletionStatusPage() {
           </label>
           {error && <div className="notice notice-danger">{error}</div>}
           <button type="submit" disabled={busy} className="btn btn-primary btn-block">
-            {busy ? 'Checking...' : 'Check status'}
+            <LocalLabel text={busy ? 'Checking...' : 'Check status'}/>
           </button>
         </form>
 

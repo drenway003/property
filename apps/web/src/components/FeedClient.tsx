@@ -123,7 +123,7 @@ export function FeedClient({
         ];
 
   for(const l of initialListings){
-    if((listingType==='all'||listingType===l.listing_type)&&!categoryChips.some(c=>c.id===l.category_id))categoryChips.push({id:l.category_id as PropertyCategory,label:l.category_id.replaceAll('_',' '),icon:<IconGrid size={18}/>});
+    if((listingType==='all'||listingType===l.listing_type)&&!categoryChips.some(c=>c.id===l.category_id))categoryChips.push({id:l.category_id as PropertyCategory,label:l.category_id==='bed_space'?t.catBedSpace:l.category_id.replaceAll('_',' '),icon:<IconGrid size={18}/>});
   }
   const filterControls = (
     <>

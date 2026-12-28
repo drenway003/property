@@ -231,8 +231,8 @@ export function SettingsClient() {
         ) : (
           <div className="card pad col gap-3">
             <div className="col">
-              <span className="bold md">You are browsing as a guest</span>
-              <span className="xs muted">Log in to save across devices and post properties. Browsing, calling and sharing stay free.</span>
+              <span className="bold md"><LocalLabel text={"You are browsing as a guest"}/></span>
+              <span className="xs muted"><LocalLabel text={"Log in to save across devices and post properties. Browsing, calling and sharing stay free."}/></span>
             </div>
             <div className="row gap-2">
               <Link href="/auth?next=/settings" className="btn btn-primary grow"><LocalLabel text={"Log in"}/></Link>
@@ -377,7 +377,7 @@ export function SettingsClient() {
           </>
         )}
 
-        <div className="overline">Safety and privacy</div>
+        <div className="overline"><LocalLabel text={"Safety and privacy"}/></div>
         <div className="menu">
           <Link href="/safety" className="menu-row go"><span className="grow"><LocalLabel text={"Safety guidelines"}/></span></Link>
           <Link href="/privacy" className="menu-row go">

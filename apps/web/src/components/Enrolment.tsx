@@ -17,10 +17,10 @@ export default function Enrolment({kind}:{kind:'business'|'identity'}){
   if(!business&&!options?.require_nic)return <main className="pb-narrow page-pad col gap-3"><Link href="/profile"><LocalLabel text={"Back to profile"}/></Link><p>{options===undefined?'Loading…':options===null?'Unable to load posting settings.':'Identity documents are not required for posting.'}</p><Link className="btn btn-primary" href="/post"><LocalLabel text={"Post a property"}/></Link></main>;
   return <main className="pb-narrow page-pad col gap-4">
     <Link href="/profile"><LocalLabel text={"Back to profile"}/></Link>
-    <h1 className="section-title">{business?'Business profile':'Verify your identity'}</h1>
+    <h1 className="section-title"><LocalLabel text={business?'Business profile':'Verify your identity'}/></h1>
     {authLoading?'Loading…':!user?<Link className="btn btn-primary" href={'/auth?next=/'+kind}><LocalLabel text={"Sign in to continue"}/></Link>:<>
       <div className="notice notice-info">Status · {status?.replaceAll('_',' ')}</div>
-      <p>{business?'Apply with your current account. Your listings and history stay with you.':'Only submit your own details. Staff confirm ownership separately. Use fictional data during testing.'}</p>
+      <p><LocalLabel text={business?'Apply with your current account. Your listings and history stay with you.':'Only submit your own details. Staff confirm ownership separately. Use fictional data during testing.'}/></p>
       {editable && <form className="card pad col gap-4" autoComplete="off" onSubmit={async e=>{
         e.preventDefault();
         const form=e.currentTarget;

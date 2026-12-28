@@ -99,7 +99,7 @@ export function PropertyCard({ listing }: { listing: PublicListing }) {
               </span>
             )}
             {isSharing && listing.attributes?.suitability?.[0] && (
-              <span className="tag tag-promoted">{listing.attributes.suitability[0]}</span>
+              <span className="tag tag-promoted"><LocalLabel text={listing.attributes.suitability[0]}/></span>
             )}
             {listing.property_verified && (
               <span className="badge badge-prop" style={{ marginLeft: 4 }}>

@@ -149,7 +149,7 @@ export function AuthClient({demo=false}:{demo?:boolean}) {
         <Link href="/" className="icon-btn" aria-label="Back" style={{ marginLeft: -8 }}>
           <IconBack size={22} />
         </Link>
-        <span className="grow bold">{mode === 'login' ? 'Log in' : 'Create account'}</span>
+        <span className="grow bold"><LocalLabel text={mode === 'login' ? 'Log in' : 'Create account'}/></span>
       </header>
 
       <main className="pb-narrow page-pad col gap-4"><Challenge key={attempt} onCode={setChallenge}/>

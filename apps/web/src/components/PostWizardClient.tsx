@@ -26,11 +26,11 @@ export function PostWizardClient(){
   const [town,setTown]=useState(''),[title,setTitle]=useState('');
   const clear=()=>{setAnswers({});setArea('');setPrice('');report('')};
 
-  if(authLoading)return <main className="page-pad">Loading account…</main>;
+  if(authLoading)return <main className="page-pad"><LocalLabel text={"Loading account…"}/></main>;
   if(!user)return <main className="pb-narrow page-pad col gap-4"><h1 className="section-title">{tr('Post a property')}</h1>
-    <p>Sign in to save drafts and track reviews. You can finish a draft later in My listings.</p>
-    <Link className="btn btn-primary" href="/auth?next=/post">Sign in to post</Link>
-    <Link className="btn" href="/auth?mode=signup&next=/post"><LocalLabel text={"Create account"}/></Link><Link href="/">Back to feed</Link></main>;
+    <p><LocalLabel text={"Sign in to save drafts and track reviews. You can finish a draft later in My listings."}/></p>
+    <Link className="btn btn-primary" href="/auth?next=/post"><LocalLabel text={"Sign in to post"}/></Link>
+    <Link className="btn" href="/auth?mode=signup&next=/post"><LocalLabel text={"Create account"}/></Link><Link href="/"><LocalLabel text={"Back to feed"}/></Link></main>;
   const offered=(purpose:Purpose)=>[...categories[purpose].filter(key=>options?.categories.some(c=>c.id===key&&c.listing_types.includes(purpose))),...(options?.categories||[]).filter(c=>!categories[purpose].includes(c.id)&&c.listing_types.includes(purpose)).map(c=>c.id)];
   if(!options)return <main className="page-pad">{options===null?'Posting options are unavailable. Reload to retry.':'Loading options…'}</main>;
   const selected=offered(type).includes(category)?category:offered(type)[0]||'';

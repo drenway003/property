@@ -108,7 +108,7 @@ export function SmartSearchClient({ listings }: { listings: PublicListing[] }) {
                 className="chip chip-lg on"
                 onClick={() => setRemovedKeys((prev) => [...prev, chip.key])}
               >
-                {chip.label}
+                <LocalLabel text={chip.label}/>
                 <IconClose size={14} />
               </button>
             ))}
@@ -150,7 +150,7 @@ export function SmartSearchClient({ listings }: { listings: PublicListing[] }) {
               onClick={() => applyExample(ex)}
             >
               <IconSearch size={18} />
-              <span className="sm">{ex}</span>
+              <span className="sm"><LocalLabel text={ex}/></span>
             </button>
           ))}
         </div>

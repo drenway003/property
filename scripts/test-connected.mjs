@@ -309,7 +309,37 @@ try{
    if(action==='suspend_staff')await api('admin/queues',sessions.area_admin,undefined,401);
    console.log(action,'PASS');
  }
- console.log('CONNECTED PASS');
+ if(hosted){
+   const target=customer.data.user.id;
+   const admin=sessions.super_admin;
+   const controls=(await api('admin/controls',admin)).data;
+   const setState=(flag,actor=admin,status=200)=>api('admin/controls',actor,{op:'customer',flag,target,version_seen:controls.config_version,note:'Disposable permission test'},status,'PATCH');
+   await setState(false,sessions.area_admin,403);
+   await setState(false);
+   await api('my-listings',customer,undefined,401);
+   await setState(true);
+   await api('my-listings',customer);
+   const setFixture=async state=>check(db.from('profiles').update({account_state:state}).eq('id',target).eq('full_name',name).select('id').single(),'synthetic restriction');
+   try{
+     await setFixture('restricted');
+     await api('my-listings',customer,undefined,401);
+   }finally{await setFixture('active')}
+   await api('my-listings',customer);
+   const lost=await check(db.from('support_tickets').insert({category:'recovery',subject:name,body:'Fictional callback for recovery QA'}).select('id').single(),'recovery test');
+   tickets.push(lost.id);
+   const close={queue:'tickets',id:lost.id,decision:'resolved',reason:'QA review',checked:true,external_method:'unconfirmed'};
+   await api('admin/actions',sessions.area_admin,close,403);
+   await api('admin/actions',sessions.support,close,422);
+   await api('admin/actions',sessions.support,{...close,decision:'in_progress'});
+   await api('admin/actions',sessions.support,{...close,checked:false},422);
+   await api('admin/actions',sessions.support,close);
+   const clean=await check(db.from('support_tickets').select('status,body').eq('id',lost.id).single(),'review result');
+   assert.deepEqual(clean,{status:'resolved',body:'Recovery review closed'});
+   await api('admin/actions',sessions.support,close,409);
+   console.log('Recovery role, review order, outcome, callback redaction and replay PASS');
+   console.log('PASS scoped suspension, restricted fixture access denial and restoration');
+ }
+console.log('CONNECTED PASS');
 }catch(error){console.log('FAILED',error.name,error.message.slice(0,125));process.exitCode=1}
 finally{
  if(tickets.length)await check(db.from('support_tickets').delete().in('id',tickets).eq('subject',name),'cleanup tickets');
