@@ -9,7 +9,7 @@ export function localSandbox(req: NextRequest) {
     !getSupabaseUrl() && !getSupabaseSecretKey();
 }
 type State = {
-  demoCodes:Map<string,{code:string;purpose:string;expires:number;tries:number}>;
+  demoCodes:Map<string,{code:string;binding:string;purpose:string;expires:number;tries:number}>;
   demoSessions:Map<string,{user:AuthUser;expires:number}>;
   blocked:Set<string>;
   searches:Map<string,{id:string;profile_id:string;name:string;filters:Record<string,string>;alerts_enabled:boolean}>;

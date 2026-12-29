@@ -73,7 +73,7 @@ export function AuthClient({demo=false}:{demo?:boolean}) {
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'PropertyBook' },
         credentials: 'same-origin',
         body: JSON.stringify({turnstile_token:challenge,
-          ...(demo?{action:'request'}:{}),phone: demo?'0000000000':identifier,
+          ...(demo?{action:'request'}:{}),phone: identifier.trim(),
           purpose: mode === 'signup' ? 'signup' : 'login',
         }),
       });
@@ -110,7 +110,7 @@ export function AuthClient({demo=false}:{demo?:boolean}) {
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'PropertyBook' },
         credentials: 'same-origin',
         body: JSON.stringify({turnstile_token:challenge,
-          phone: demo?'0000000000':identifier,
+          phone: identifier.trim(),
           ...(demo?{action:'verify'}:{}),code: otpInput.trim(),
           purpose: mode === 'signup' ? 'signup' : 'login',
           ...(mode === 'signup'
@@ -131,7 +131,7 @@ export function AuthClient({demo=false}:{demo?:boolean}) {
       }
       if (data.user) {
         setSession(data.user, data.access_token || null);
-        showToast(demo?'Demo signed in for 30 minutes':mode === 'signup' ? 'Account created & phone verified' : 'Signed in with OTP');
+        showToast(demo?'Sandbox signed in':mode === 'signup' ? 'Account created & phone verified' : 'Signed in with OTP');
         router.push(nextPath);
       } else {
         setInfo(data.message || 'Verified. You can continue.');
@@ -171,7 +171,7 @@ export function AuthClient({demo=false}:{demo?:boolean}) {
         </div>
 
         <div className="notice notice-info">
-          {demo?<span><LocalLabel text={"Sandbox only. Use the preset test number. No SMS is sent. Your 30-minute preview cannot publish or change real accounts."}/></span>:<span>One account for buyers, tenants, owners, and businesses.</span>}
+          {demo?<span><LocalLabel text={"Sandbox · Create an account first with any Sri Lankan mobile number. Return using the same browser. Codes appear here. No SMS is sent. Submitted listings go to admin review."}/></span>:<span>One account for buyers, tenants, owners, and businesses.</span>}
         </div>
 
 
@@ -253,7 +253,7 @@ export function AuthClient({demo=false}:{demo?:boolean}) {
                 className="input"
                 type="tel"
                 placeholder="077 123 4567"
-                readOnly={demo} value={demo?'0000000000':identifier}
+                value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 required
               />
@@ -261,10 +261,10 @@ export function AuthClient({demo=false}:{demo?:boolean}) {
 
             {mode === 'signup' && (
               <>
-                <label className="col gap-1">
+                {!demo&&<label className="col gap-1">
                   <span className="field-label"><LocalLabel text={"Email (optional)"}/></span>
                   <input className="input" type="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
-                </label>
+                </label>}
 
                 <label className="check">
                   <input type="checkbox" checked={consentTerms} onChange={(e) => setConsentTerms(e.target.checked)} className="sr-only" />

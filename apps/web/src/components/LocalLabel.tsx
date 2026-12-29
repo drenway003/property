@@ -1,6 +1,7 @@
 'use client';
 import {useAppState} from './AppState';
 const translations:Record<string,[string,string]>={
+"Sandbox · Create an account first with any Sri Lankan mobile number. Return using the same browser. Codes appear here. No SMS is sent. Submitted listings go to admin review.":["පරීක්ෂණ සඳහා ශ්‍රී ලංකාවේ ඕනෑම ජංගම අංකයකින් මුලින් ගිණුමක් සාදන්න. නැවත එම බ්‍රවුසරයෙන් පිවිසෙන්න. කේතය මෙහි දිස්වේ. SMS යවන්නේ නැත. දැන්වීම් පරිපාලක සමාලෝචනයට යැවේ.","சோதனைக்காக இலங்கை கைப்பேசி எண்ணுடன் முதலில் கணக்கை உருவாக்கவும். அதே உலாவியில் மீண்டும் உள்நுழைக. குறியீடு இங்கே தோன்றும். SMS அனுப்பப்படாது. விளம்பரங்கள் நிர்வாகியின் மதிப்பாய்வுக்குச் செல்லும்."],
 "Sign in to save drafts and track reviews. You can finish a draft later in My listings.":["කෙටුම්පත් සුරැකීමට සහ සමාලෝචන බලන්න පිවිසෙන්න. මගේ දැන්වීම් වෙතින් පසුව කෙටුම්පත සම්පූර්ණ කළ හැක.","வரைவுகளைச் சேமித்து மதிப்பாய்வுகளைக் காண உள்நுழையவும். என் விளம்பரங்கள் பகுதியில் பின்னர் வரைவை முடிக்கலாம்."],
 "Sign in to post":["දැන්වීම පළ කිරීමට පිවිසෙන්න","விளம்பரமிட உள்நுழைக"],
 "Back to feed":["දැන්වීම් වෙත ආපසු","விளம்பரங்களுக்குத் திரும்புக"],

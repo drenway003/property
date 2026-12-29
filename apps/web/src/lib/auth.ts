@@ -434,6 +434,7 @@ export async function getAuthenticatedUser(req: NextRequest): Promise<AuthUser |
   if (error || !data?.user?.id) return null;
 
   const user = await resolveAuthUserFromProfile(sbAdmin, data.user.id);
+  if (data.user.app_metadata.pb_sandbox_customer===true&&process.env.PB_DEMO_LOGIN!=='true') return null;
   if (!user || user.staff_role) return null;
   return user;
 }
