@@ -31,6 +31,49 @@ async function staffSession(portal){
  const verified=await check(sb.auth.mfa.challengeAndVerify({factorId:factor.id,code:code(factor.totp.secret)}),'staff totp');
  return session(verified.access_token);
 }
+const browserSignup=process.argv.includes('--sandbox-signup');
+async function signInSandbox(){
+ for(const mode of ['signup','login']){
+   stage='sandbox '+mode;
+   await page.goto('/auth?mode='+mode+'&next=/post');
+   await page.getByText(/Create an account first with any Sri Lankan/).waitFor({timeout:12000});
+   if(mode==='signup'){
+     await page.getByPlaceholder('e.g. Amal Perera').fill(name);
+     await page.getByText('I accept the Privacy Notice and Terms of Use.').click();
+   }
+   await page.locator('input[type=tel]').first().fill(mode==='signup'?phone:'+94'+phone.slice(1));
+   const endpoint='/api/v1/auth/demo';
+   const request=page.waitForResponse(r=>r.url().endsWith(endpoint));
+   await btn(page,'Send 6-digit OTP').click();
+   assert.equal((await request).status(),200);
+   await btn(page,'Fill code').click();
+   const response=page.waitForResponse(r=>r.url().endsWith(endpoint));
+   await page.getByRole('button',{name:/Verify OTP/}).click();
+   const result=await response;
+   console.log(stage,result.status());
+   if(!result.ok())throw Error((await result.json()).message);
+   const account=(await result.json()).user;
+   if(mode==='signup'){
+     owner=account.id;
+     const item=await check(db.from('profiles').select('auth_user_id').eq('id',owner).eq('full_name',name).single(),'disposable signup');
+     accounts.push(item.auth_user_id);
+   }
+   assert.equal(account.id,owner);
+   assert.equal(account.phone_verified,false);
+   await page.waitForURL(u=>u.pathname==='/post');
+   await page.reload();
+   await page.getByLabel('Listing title').waitFor();
+   if(mode==='signup'){
+     assert.ok((await page.request.post('/api/v1/auth/logout',{headers:{origin}})).ok());
+     const send=data=>guest.request.post(endpoint,{headers:{origin},data});
+     const challenge=await send({phone,purpose:'login',action:'request'});
+     const code=(await challenge.json()).sandbox_otp;
+     assert.ok(code);
+     assert.equal((await send({phone,purpose:'login',action:'verify',code})).status(),401);
+     console.log('PASS same number blocked in unrelated browser');
+   }
+ }
+}
 async function hostedCustomer(language,number){
  const sb=client(),email=staffMail('test'+language);
  const {user}=await check(db.auth.admin.createUser({email,password,email_confirm:true}),'customer auth');
@@ -63,7 +106,7 @@ const api=async(path,session,body,expected=200,method=body?'POST':'GET')=>{
  return {data:d,cookie:r.headers.getSetCookie().map(c=>c.split(';')[0]).join('; '),portal:body?.portal};
 };
 import {processRequest} from './purge-due.mjs';
-assert.equal(hosted,true);
+assert.equal(env.PB_HOSTED_TEST,"approved");
 const baseURL=origin;
 const browser=await chromium.launch({channel:'msedge'});
 const open=async()=>{const p=await browser.newPage({baseURL,viewport:{width:1360,height:920}});p.setDefaultTimeout(90000);return p};
@@ -183,11 +226,11 @@ try{
  await check(db.from('staff_accounts').insert({profile_id:staffId,staff_role:'super_admin',active:true}),'test role');
  await bind(staff,await staffSession('super_admin'));
  await staff.goto('/super-admin');await staff.locator('.pb-admin-shell').waitFor();
- const customer=await hostedCustomer('en',phone);owner=customer.data.user.id;
- await bind(page,customer);
+ if(browserSignup)await signInSandbox();
+ else {const customer=await hostedCustomer('en',phone);owner=customer.data.user.id;await bind(page,customer)}
  assert.equal((await member()).business,false);
  console.log('PASS authenticated personal customer and MFA reviewer');
- const cases=[['Sale','land',{land_perches:12}],['Room sharing','boarding_house',{beds_total:5,beds_available:2}],['Room sharing','bed_space',{beds_total:5,beds_available:2}]];
+ const cases=browserSignup?[['Room sharing','private_room',{beds_available:1,beds_total:1}]]:[['Sale','land',{land_perches:12}],['Room sharing','boarding_house',{beds_total:5,beds_available:2}],['Room sharing','bed_space',{beds_total:5,beds_available:2}]];
  for(const [purpose,category,values] of cases){
    const title=name+' '+category,shop=false,sharing=purpose==='Room sharing';
    if(category==='boarding_house'){
@@ -265,6 +308,17 @@ try{
    await btn(card,'Submit for review').click();
    assert.equal((await sent).status(),200);
    assert.equal((await guest.request.get('/api/v1/media/photos/'+id+'/0')).status(),404);
+   if(browserSignup){
+     stage='verify pending room in admin';
+     await staff.reload();
+     await staff.locator('aside').getByText('Listing review queue').click();
+     await staff.locator('tr').filter({hasText:title}).waitFor();
+     const objects=await track(id);
+     assert.equal(objects.length,3);
+     assert.equal((await probe('Pending room',objects.map(o=>o.object_key))).temp,3);
+     console.log('PASS connected sandbox private room visible to MFA reviewer');
+     break;
+   }
    await review(title);
    const published=(await track(id)).map(x=>x.object_key);
    const active=await probe('Approved '+category,published);
@@ -318,12 +372,13 @@ try{
    assert.equal((await guest.request.get('/api/v1/media/photos/'+id+'/0')).status(),404);
    assert.deepEqual(await probe('After sold and deleted '+category,published),{temp:0,private:0,public:0});
  }
+ if(!browserSignup){
  stage='account removal';
  await submitAccount();
  assert.equal(await member(),null);
  for(const id of ids)assert.equal((await guest.request.get('/api/v1/media/photos/'+id+'/0')).status(),404);
  assert.deepEqual(await probe('After account deletion request',[...tracked.keys()]),{temp:0,private:0,public:0});
- console.log('PASS all visitor routes hidden');
+ console.log('PASS all visitor routes hidden');}
 }catch(err){
  console.log('FAILED',stage,err.name);
  process.exitCode=1;
