@@ -5,7 +5,7 @@ import { localSandbox, sandbox } from './sandbox';
 import crypto from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { normalizeSriLankanPhone, type Locale } from '@property-book/contracts';
-import { createServerAdminSupabaseClient } from './supabase';
+import { getSupabaseUrl, createServerAdminSupabaseClient } from './supabase';
 
 export const ACCESS_COOKIE = 'pb_access_token';
 export const REFRESH_COOKIE = 'pb_refresh_token';
@@ -441,6 +441,12 @@ export async function getAuthenticatedUser(req: NextRequest): Promise<AuthUser |
 
 // Staff-side session check ONLY, strictly scoped to a single portal's isolated cookie.
 // Never accepts customer cookies or another portal's cookie.
+// Temporary public test policy. Disabling demo mode restores normal MFA enforcement.
+export function passwordOnlyStaffTest(){
+  return process.env.PB_DEMO_LOGIN==='true' &&
+    getSupabaseUrl()?.replace(/\/$/,'')==='https://splilaiowqucsdmdvdld.supabase.co';
+}
+
 export async function getAuthenticatedStaff(req: NextRequest, portal?: StaffPortal | null): Promise<AuthUser | null> {
   const targetPortal = portal ?? getRequestedPortal(req);
   const { token, viaCookie } = extractStaffToken(req, targetPortal);
@@ -458,7 +464,13 @@ export async function getAuthenticatedStaff(req: NextRequest, portal?: StaffPort
 
   const user = await resolveAuthUserFromProfile(sbAdmin, data.user.id);
   if (!user || !user.staff_role) return null;
-  if(user.staff_mfa_enabled||process.env.REQUIRE_STAFF_MFA==='true'||process.env.NODE_ENV==='production'&&process.env.PB_TEST_ENVIRONMENT!=='true'){
+  if(passwordOnlyStaffTest()){
+    // Only accept password-authenticated Supabase sessions, including refreshed ones.
+    try {
+      const claims=JSON.parse(Buffer.from(token.split('.')[1],'base64url').toString());
+      if(!claims.amr?.some((entry:{method:string})=>entry.method==='password'))return null;
+    }catch{return null}
+  }else if(user.staff_mfa_enabled||process.env.REQUIRE_STAFF_MFA==='true'||process.env.NODE_ENV==='production'&&process.env.PB_TEST_ENVIRONMENT!=='true'){
     // Supabase getUser has already authenticated this exact token.
     try{if(JSON.parse(Buffer.from(token.split('.')[1],'base64url').toString()).aal!=='aal2')return null;user.staff_mfa_enabled=true}catch{return null}
   }
@@ -562,7 +574,7 @@ export async function requireStaff(
     };
   }
   // Enforce MFA in production once staff enroll TOTP
-  if (process.env.REQUIRE_STAFF_MFA === 'true' && !user.staff_mfa_enabled) {
+  if (!passwordOnlyStaffTest() && process.env.REQUIRE_STAFF_MFA === 'true' && !user.staff_mfa_enabled) {
     return {
       response: NextResponse.json(
         { error: 'MFA_REQUIRED', message: 'Staff MFA verification is required.' },
