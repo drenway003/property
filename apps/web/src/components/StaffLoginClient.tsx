@@ -69,6 +69,7 @@ export function StaffLoginClient({ portal, devMode = false }: { portal: StaffPor
   const [attempt,resetChallenge]=useState(0);
   const [setup,setSetup]=useState<{id:string;qr:string}|null>(null);
   const [totp,setTotp]=useState('');
+  const [localCode,setLocalCode]=useState(false);
   const [second,askSecond]=useState(false);
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(true);
@@ -119,7 +120,7 @@ export function StaffLoginClient({ portal, devMode = false }: { portal: StaffPor
         if(data.error==='SETUP_EXPIRED'){setSetup(null);askSecond(false);setTotp('');}
         if(data.error==='SETUP_SCAN'){
           setSetup({id:data.setupId,qr:data.qr});askSecond(true);
-        }else if(data.error==='TOTP_REQUIRED')askSecond(true);
+        }else if(data.error==='LOCAL_CODE_REQUIRED'){setLocalCode(true);askSecond(true)}else if(data.error==='TOTP_REQUIRED')askSecond(true);
         setError(data.message || 'Invalid credentials or wrong portal.');
         return;
       }
@@ -157,7 +158,7 @@ export function StaffLoginClient({ portal, devMode = false }: { portal: StaffPor
           ) : (
             <form className="col gap-4" onSubmit={handleSubmit}>
               {setup&&<img width={224} height={224} src={setup.qr} alt="Private authenticator setup QR code"/>}
-              {second&&<label><LocalLabel text={"Authenticator code"}/><input className="field" required autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" value={totp} onChange={e=>setTotp(e.target.value)}/></label>}
+              {second&&<label>{localCode?"Local test code":<LocalLabel text={"Authenticator code"}/>}<input className="field" required autoComplete="one-time-code" inputMode="numeric" pattern={localCode?"[0-9]{8}":"[0-9]{6}"} value={totp} onChange={e=>setTotp(e.target.value)}/></label>}
               <Challenge key={attempt} onCode={setChallenge}/>
               <label className="col gap-1">
                 <span className="field-label"><LocalLabel text={"Staff email"}/></span>

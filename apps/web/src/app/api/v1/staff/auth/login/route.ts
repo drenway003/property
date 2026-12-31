@@ -76,6 +76,9 @@ export async function POST(req: NextRequest) {
     if(!user)
       return NextResponse.json({message:'Local test reviewer credentials required.'},{status:401,headers:NO_STORE});
 
+    const localCode=process.env.PB_LOCAL_STAFF_CODE;
+    if(localCode&&(!/^[0-9]{8}$/.test(localCode)||body.totp!==localCode))
+      return NextResponse.json({error:'LOCAL_CODE_REQUIRED',message:'Enter the eight-digit local test code.'},{status:403,headers:NO_STORE});
     user.staff_id=user.id;
     user.staff_role=portal;
     user.email=email;
