@@ -257,3 +257,4 @@ Commands used include npm run typecheck, npm test, npm run verify:design-lock, n
 
 ### Connected sandbox signup
 Hosted Playwright test scripts/test-hosted-lifecycle.mjs --sandbox-signup passed browser-bound Sri Lankan number signup, repeat login, unrelated browser denial, private room submission, MFA review queue visibility and cleanup of three R2 objects and both test accounts. Device cookie lasts 30 days from last login. No number ownership is verified. The zero-number preview remains isolated. All 51 tests, typecheck and design lock passed.
+Hosted test mode staff login uses passwords with Turnstile. Disable PB_DEMO_LOGIN to restore MFA. Password session, dashboard, queues and guest denial passed. Automated login form timed out. For regression scripts set PB_TEST_PASSWORD_ONLY=true with PB_HOSTED_TEST=approved.

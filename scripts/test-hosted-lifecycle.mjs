@@ -26,6 +26,10 @@ async function staffSession(portal){
  const result=await check(sb.auth.signInWithPassword({email:staffMail(portal),password}),'staff password');
  const key={super_admin:'sa',central_admin:'ca',area_admin:'aa',support:'sup',finance:'fin'}[portal];
  const session=token=>({cookie:'pb_'+key+'_access='+token,portal});
+ if(env.PB_HOSTED_TEST==='approved'&&env.PB_TEST_PASSWORD_ONLY==='true'){
+   await api('admin/queues',session(result.session.access_token));
+   return session(result.session.access_token);
+ }
  await api('admin/queues',session(result.session.access_token),undefined,401);
  const factor=await check(sb.auth.mfa.enroll({factorType:'totp'}),'factor');
  const verified=await check(sb.auth.mfa.challengeAndVerify({factorId:factor.id,code:code(factor.totp.secret)}),'staff totp');
@@ -229,7 +233,7 @@ try{
  if(browserSignup)await signInSandbox();
  else {const customer=await hostedCustomer('en',phone);owner=customer.data.user.id;await bind(page,customer)}
  assert.equal((await member()).business,false);
- console.log('PASS authenticated personal customer and MFA reviewer');
+ console.log('PASS authenticated personal customer and staff reviewer');
  const cases=browserSignup?[['Room sharing','private_room',{beds_available:1,beds_total:1}]]:[['Sale','land',{land_perches:12}],['Room sharing','boarding_house',{beds_total:5,beds_available:2}],['Room sharing','bed_space',{beds_total:5,beds_available:2}]];
  for(const [purpose,category,values] of cases){
    const title=name+' '+category,shop=false,sharing=purpose==='Room sharing';
@@ -316,7 +320,7 @@ try{
      const objects=await track(id);
      assert.equal(objects.length,3);
      assert.equal((await probe('Pending room',objects.map(o=>o.object_key))).temp,3);
-     console.log('PASS connected sandbox private room visible to MFA reviewer');
+     console.log('PASS connected sandbox private room visible to staff reviewer');
      break;
    }
    await review(title);

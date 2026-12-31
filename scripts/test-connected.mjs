@@ -26,6 +26,10 @@ async function staffSession(portal){
  const result=await check(sb.auth.signInWithPassword({email:staffMail(portal),password}),'staff password');
  const key={super_admin:'sa',central_admin:'ca',area_admin:'aa',support:'sup',finance:'fin'}[portal];
  const session=token=>({cookie:'pb_'+key+'_access='+token,portal});
+ if(env.PB_HOSTED_TEST==='approved'&&env.PB_TEST_PASSWORD_ONLY==='true'){
+   await api('admin/queues',session(result.session.access_token));
+   return session(result.session.access_token);
+ }
  await api('admin/queues',session(result.session.access_token),undefined,401);
  const factor=await check(sb.auth.mfa.enroll({factorType:'totp'}),'factor');
  const verified=await check(sb.auth.mfa.challengeAndVerify({factorId:factor.id,code:code(factor.totp.secret)}),'staff totp');
